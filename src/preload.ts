@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('zaiDesk', {
   getState: () => ipcRenderer.invoke('desktop:get-state'),
   savePairing: (serverUrl: string, token: string) =>
     ipcRenderer.invoke('desktop:save-pairing', serverUrl, token),
+  startLogin: () => ipcRenderer.invoke('desktop:start-login'),
+  cancelLogin: () => ipcRenderer.invoke('desktop:cancel-login'),
   openWeb: () => ipcRenderer.invoke('desktop:open-web'),
   unpair: () => ipcRenderer.invoke('desktop:unpair'),
   pickWorkspace: () => ipcRenderer.invoke('desktop:pick-workspace'),

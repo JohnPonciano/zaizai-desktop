@@ -4,6 +4,9 @@ import { join } from 'node:path'
 export interface Settings {
   serverUrl: string
   token: string
+  /** Login por código em andamento (para retomar a espera após reabrir o app). */
+  deviceCode: string
+  deviceUserCode: string
   /** Pastas que os bots podem ler/escrever (escolhidas pela pessoa). */
   workspaces: string[]
   allowShell: boolean
@@ -15,8 +18,8 @@ export const DEFAULT_SERVER_URL = 'https://zaizai.xunseen.com'
 
 export function defaultSettings(): Settings {
   return {
-    serverUrl: DEFAULT_SERVER_URL, token: '', workspaces: [],
-    allowShell: false, allowScreen: false, allowClipboardRead: false,
+    serverUrl: DEFAULT_SERVER_URL, token: '', deviceCode: '', deviceUserCode: '',
+    workspaces: [], allowShell: false, allowScreen: false, allowClipboardRead: false,
   }
 }
 
@@ -34,6 +37,8 @@ export function loadSettings(userDataDir: string): Settings {
       serverUrl: typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()
         ? parsed.serverUrl.trim().replace(/\/$/, '') : DEFAULT_SERVER_URL,
       token: typeof parsed.token === 'string' ? parsed.token.trim() : '',
+      deviceCode: typeof parsed.deviceCode === 'string' ? parsed.deviceCode.trim() : '',
+      deviceUserCode: typeof parsed.deviceUserCode === 'string' ? parsed.deviceUserCode.trim() : '',
       workspaces: Array.isArray(parsed.workspaces)
         ? parsed.workspaces.filter(value => typeof value === 'string' && value.trim()).map(value => String(value))
         : [],

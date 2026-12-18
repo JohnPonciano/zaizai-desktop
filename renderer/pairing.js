@@ -10,6 +10,9 @@ const workspaceList = document.getElementById('workspace-list')
 const shellToggle = document.getElementById('allow-shell')
 const screenToggle = document.getElementById('allow-screen')
 const clipboardToggle = document.getElementById('allow-clipboard')
+const loginButton = document.getElementById('login-btn')
+const cancelLoginButton = document.getElementById('cancel-login')
+const loginStatus = document.getElementById('login-status')
 
 function setStatus(text, kind) {
   statusEl.textContent = text || ''
@@ -54,6 +57,22 @@ function render(state) {
   screenToggle.checked = state.allowScreen === true
   clipboardToggle.checked = state.allowClipboardRead === true
   renderWorkspaces(state)
+  const login = state.deviceLogin || {}
+  loginButton.disabled = login.waiting === true || state.paired === true
+  loginButton.textContent = state.paired ? 'Conta conectada' : 'Entrar com a minha conta ZaiZai'
+  cancelLoginButton.classList.toggle('hidden', login.waiting !== true)
+  if (login.error) {
+    loginStatus.textContent = login.error
+    loginStatus.className = 'status err'
+  } else if (login.waiting) {
+    loginStatus.textContent = 'No navegador, faça login e autorize' +
+      (login.userCode ? ' o código ' + login.userCode : '') +
+      '. Assim que autorizar, esta tela se conecta sozinha.'
+    loginStatus.className = 'status'
+  } else if (!state.paired) {
+    loginStatus.textContent = ''
+    loginStatus.className = 'status'
+  }
   if (state.browser) {
     browserEl.textContent = 'Navegador encontrado: ' + state.browser + ' (perfil separado do ZaiZai).'
     browserEl.className = 'status ok'
@@ -102,6 +121,23 @@ for (const toggle of [shellToggle, screenToggle, clipboardToggle]) {
   toggle.addEventListener('change', () => { void saveToggles() })
 }
 
+loginButton.addEventListener('click', async () => {
+  if (!desk) return
+  loginButton.disabled = true
+  loginStatus.textContent = 'Abrindo o navegador…'
+  loginStatus.className = 'status'
+  try {
+    render(await desk.startLogin())
+  } catch (error) {
+    loginStatus.textContent = String(error && error.message ? error.message : error)
+    loginStatus.className = 'status err'
+    loginButton.disabled = false
+  }
+})
+cancelLoginButton.addEventListener('click', async () => {
+  if (desk) render(await desk.cancelLogin())
+})
+
 openButton.addEventListener('click', () => { if (desk) void desk.openWeb() })
 unpairButton.addEventListener('click', async () => {
   if (!desk) return
@@ -112,6 +148,8 @@ unpairButton.addEventListener('click', async () => {
 
 if (desk) {
   desk.getState().then(render).catch(() => setStatus('Não consegui ler o estado do app.', 'err'))
+  // O login por código termina no processo principal; esta tela só reflete.
+  window.setInterval(() => { desk.getState().then(render).catch(() => {}) }, 3000)
 } else {
   setStatus('Pré-visualização: abra esta tela pelo aplicativo ZaiZai.', 'err')
 }

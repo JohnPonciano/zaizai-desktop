@@ -53,10 +53,19 @@
       <strong>deste computador</strong> (perfil separado por bot), em vez do navegador em nuvem.
     </p>
     <ol>
-      <li>No ZaiZai (web), abra <strong>Integrações → App desktop</strong>.</li>
-      <li>Gere um código de pareamento para este computador.</li>
-      <li>Cole o código abaixo. Pronto — não precisa gerar outro de novo.</li>
+      <li>Toque em <strong>Entrar com a minha conta</strong> — o navegador abre no ZaiZai.</li>
+      <li>Faça login e toque em <strong>autorizar este computador</strong>.</li>
+      <li>Volte para cá: o app já está conectado, sozinho.</li>
     </ol>
+    <div class="row">
+      <button id="login-btn" type="button">Entrar com a minha conta ZaiZai</button>
+      <button id="cancel-login" class="ghost hidden" type="button">Cancelar login</button>
+    </div>
+    <p id="login-status" class="status"></p>
+    <details id="manual-pair">
+      <summary style="cursor:pointer;color:#a1a1aa;font-size:.88rem">Já tenho um código de pareamento</summary>
+      <p style="margin-top:8px">No ZaiZai (web), abra <strong>Integrações → App desktop</strong> e gere um código para este computador. Depois cole abaixo.</p>
+    </details>
     <form id="pair-form">
       <label>Endereço do servidor
         <input id="server-url" type="url" autocomplete="off" spellcheck="false" />

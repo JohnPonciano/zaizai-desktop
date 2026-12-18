@@ -1,6 +1,8 @@
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { DesktopAgent } from './agent'
+import { DeviceLogin } from './deviceLogin'
 import { ComputerTools } from './computer'
 import { findBrowser } from './findBrowser'
 import { defaultSettings, loadSettings, saveSettings } from './settings'
@@ -12,6 +14,7 @@ let window: BrowserWindow | null = null
 let tray: Tray | null = null
 let settings: Settings = defaultSettings()
 let connection: DesktopConnection | null = null
+let deviceLogin: DeviceLogin | null = null
 let agent: DesktopAgent | null = null
 let quitting = false
 let status: ConnectionStatus = 'disconnected'
@@ -41,7 +44,14 @@ function appState(): Dict {
     allowShell: settings.allowShell,
     allowScreen: settings.allowScreen,
     allowClipboardRead: settings.allowClipboardRead,
+    deviceLogin: deviceLogin?.state() ?? { waiting: false, userCode: '', error: null },
   }
+}
+
+function platformLabel(): string {
+  if (process.platform === 'win32') return 'Windows'
+  if (process.platform === 'darwin') return 'macOS'
+  return 'Linux'
 }
 
 type Dict = Record<string, unknown>
@@ -121,8 +131,22 @@ function registerIpc(): void {
     loadWeb()
     return appState()
   })
+  ipcMain.handle('desktop:start-login', async () => {
+    if (deviceLogin) {
+      await deviceLogin.start(
+        `${hostname()} (${platformLabel()})`, platformLabel(), app.getVersion())
+    }
+    return appState()
+  })
+  ipcMain.handle('desktop:cancel-login', () => {
+    settings = { ...settings, deviceCode: '', deviceUserCode: '' }
+    saveSettings(app.getPath('userData'), settings)
+    deviceLogin?.cancel()
+    return appState()
+  })
   ipcMain.handle('desktop:unpair', () => {
-    settings = { ...settings, token: '' }
+    deviceLogin?.cancel()
+    settings = { ...settings, token: '', deviceCode: '', deviceUserCode: '' }
     saveSettings(app.getPath('userData'), settings)
     connection?.stop()
     refreshTray()
@@ -208,15 +232,34 @@ if (!app.requestSingleInstanceLock()) {
         status = next
         refreshTray()
       })
+    deviceLogin = new DeviceLogin(
+      () => settings.serverUrl,
+      (deviceCode, deviceUserCode) => {
+        settings = { ...settings, deviceCode, deviceUserCode }
+        saveSettings(app.getPath('userData'), settings)
+      },
+      {
+        openExternal: url => shell.openExternal(url),
+        onAuthorized: token => {
+          settings = { ...settings, token, deviceCode: '', deviceUserCode: '' }
+          saveSettings(app.getPath('userData'), settings)
+          connection?.restart()
+          refreshTray()
+          loadWeb()
+        },
+        onChanged: () => refreshTray(),
+      })
     Menu.setApplicationMenu(appMenu())
     registerIpc()
     createWindow()
     createTray()
     if (settings.token) connection.start()
+    else if (settings.deviceCode) deviceLogin.resume(settings.deviceCode, settings.deviceUserCode)
   })
 
   app.on('before-quit', () => {
     quitting = true
+    deviceLogin?.cancel()
     connection?.stop()
     if (agent) void agent.closeAll()
   })
