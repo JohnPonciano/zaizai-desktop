@@ -36,11 +36,22 @@ bots (worker) ──browser.py───────────────┘ (
   scroll/wait/look), verificação de apps (WhatsApp/Gmail/…) com probes.
 - `src/wsClient.ts` — conexão longa com reconexão automática e heartbeat;
   despacha RPC e encaminha eventos do painel (mouse/teclado/abas).
+- `src/computer.ts` — **ferramentas do sistema operacional** para os bots:
+  `fs_list`/`fs_read`/`fs_write`/`fs_search` só nas pastas que a pessoa liberou
+  na tela de pareamento, `shell_exec` (terminal, com permissão dela), `app_open`
+  (abrir programa/arquivo/URL), `clipboard_read`/`clipboard_write` e
+  `screen_snapshot` (tela do computador) — os dois últimos atrás de permissão
+  local. Escrita em arquivo, terminal e abrir programas sempre passam pelo
+  cartão de aprovação no chat; o servidor só oferece as ferramentas que este
+  computador anunciou nas capacidades (`shell`, `screen`, `clipboardRead`,
+  nº de pastas).
 - `src/main.ts` — janela (carrega o ZaiZai em produção), tray (fechar esconde
   na bandeja), tela local de pareamento (`renderer/`), IPC mínimo.
-- Backend: `desktop_machines` (migração 064), hub WS em
+- Backend (repo `hatchbot`): `desktop_machines` (migração 064), hub WS em
   `backend/app/desktop.py`, rotas `/api/desktop/machines`, roteamento em
-  `backend/app/browser.py` (máquina online tem prioridade; sem ela, nuvem).
+  `backend/app/browser.py` (máquina online tem prioridade; sem ela, nuvem) e
+  as ferramentas do computador como pseudo-servidor `Computador` no fluxo de
+  ferramentas do chat (leitura direta; escrita/terminal com aprovação).
 
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores
@@ -64,9 +75,9 @@ npm run dist:win   # instalador Windows em release/
 npm run dist:linux # AppImage + .deb em release/
 ```
 
-Pela CI: toda PR roda typecheck+build (job `desktop`); uma tag `desktop-v*`
-dispara o [workflow de release](../.github/workflows/desktop-release.yml),
-que gera os instaladores dos dois sistemas e publica na aba Releases.
+Pela CI: push/PR roda typecheck+build; uma tag `v*` dispara o
+[workflow de release](.github/workflows/release.yml), que gera os instaladores
+dos dois sistemas e publica na aba Releases deste repositório.
 
 Variável útil: `ZAZAI_BROWSER_PATH` força o caminho do executável do
 Chrome/Edge (padrão: detecta Chrome e depois Edge).

@@ -6,10 +6,42 @@ const tokenInput = document.getElementById('token')
 const openButton = document.getElementById('open-web')
 const unpairButton = document.getElementById('unpair')
 const saveButton = document.getElementById('save')
+const workspaceList = document.getElementById('workspace-list')
+const shellToggle = document.getElementById('allow-shell')
+const screenToggle = document.getElementById('allow-screen')
+const clipboardToggle = document.getElementById('allow-clipboard')
 
 function setStatus(text, kind) {
   statusEl.textContent = text || ''
   statusEl.className = 'status' + (kind ? ' ' + kind : '')
+}
+
+function renderWorkspaces(state) {
+  workspaceList.textContent = ''
+  const folders = state.workspaces || []
+  if (!folders.length) {
+    const empty = document.createElement('span')
+    empty.textContent = 'Nenhuma pasta liberada — os bots não acessam arquivos até você adicionar uma.'
+    empty.style.color = '#71717a'
+    workspaceList.appendChild(empty)
+    return
+  }
+  for (const folder of folders) {
+    const item = document.createElement('div')
+    item.className = 'workspace-item'
+    const label = document.createElement('span')
+    label.textContent = folder
+    const remove = document.createElement('button')
+    remove.className = 'ghost'
+    remove.type = 'button'
+    remove.textContent = 'Remover'
+    remove.addEventListener('click', async () => {
+      if (desk) render(await desk.removeWorkspace(folder))
+    })
+    item.appendChild(label)
+    item.appendChild(remove)
+    workspaceList.appendChild(item)
+  }
 }
 
 function render(state) {
@@ -18,6 +50,10 @@ function render(state) {
   if (state.paired) tokenInput.value = '•••••••• (pareado)'
   openButton.classList.toggle('hidden', !state.paired)
   unpairButton.classList.toggle('hidden', !state.paired)
+  shellToggle.checked = state.allowShell === true
+  screenToggle.checked = state.allowScreen === true
+  clipboardToggle.checked = state.allowClipboardRead === true
+  renderWorkspaces(state)
   if (state.browser) {
     browserEl.textContent = 'Navegador encontrado: ' + state.browser + ' (perfil separado do ZaiZai).'
     browserEl.className = 'status ok'
@@ -28,6 +64,16 @@ function render(state) {
   if (state.paired) {
     setStatus(state.status === 'connected' ? 'Conectado. Os bots já podem usar este computador.' : 'Pareado — conectando…', state.status === 'connected' ? 'ok' : '')
   }
+}
+
+async function saveToggles() {
+  if (!desk) return
+  render(await desk.saveComputerSettings({
+    allowShell: shellToggle.checked,
+    allowScreen: screenToggle.checked,
+    allowClipboardRead: clipboardToggle.checked,
+  }))
+  setStatus('Permissões salvas.')
 }
 
 document.getElementById('pair-form').addEventListener('submit', async event => {
@@ -48,6 +94,13 @@ document.getElementById('pair-form').addEventListener('submit', async event => {
     saveButton.disabled = false
   }
 })
+
+document.getElementById('pick-workspace').addEventListener('click', async () => {
+  if (desk) render(await desk.pickWorkspace())
+})
+for (const toggle of [shellToggle, screenToggle, clipboardToggle]) {
+  toggle.addEventListener('change', () => { void saveToggles() })
+}
 
 openButton.addEventListener('click', () => { if (desk) void desk.openWeb() })
 unpairButton.addEventListener('click', async () => {

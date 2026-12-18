@@ -36,6 +36,13 @@
     .status.err { color: #f87171; }
     .hidden { display: none !important; }
     a { color: #c4b5fd; }
+    .toggle { display: flex; gap: 10px; align-items: center; margin-top: 12px; font-size: .92rem; color: #d4d4d8; }
+    .toggle input { width: 18px; height: 18px; accent-color: #8b5cf6; }
+    .workspace-item {
+      display: flex; gap: 8px; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border: 1px solid #2a2a33; border-radius: 10px; font-size: .85rem;
+    }
+    .workspace-item button { padding: 6px 12px; font-size: .8rem; }
   </style>
 </head>
 <body>
@@ -63,6 +70,22 @@
         <button id="unpair" class="ghost hidden" type="button">Desparear</button>
       </div>
     </form>
+    <section id="computer-section">
+      <h2 style="font-size:1.05rem;margin:8px 0 0">Recursos deste computador</h2>
+      <p style="margin-top:8px">
+        Pastas e permissões que você libera para os seus bots trabalharem aqui.
+        Escrita em arquivo e comandos de terminal sempre pedem aprovação no chat.
+      </p>
+      <label style="margin-top:12px">Pastas liberadas
+        <span id="workspace-list" style="display:grid;gap:6px"></span>
+      </label>
+      <div class="row" style="margin-top:10px">
+        <button id="pick-workspace" class="ghost" type="button">Adicionar pasta…</button>
+      </div>
+      <label class="toggle"><input id="allow-shell" type="checkbox" /> Permitir comandos de terminal</label>
+      <label class="toggle"><input id="allow-screen" type="checkbox" /> Permitir captura de tela</label>
+      <label class="toggle"><input id="allow-clipboard" type="checkbox" /> Permitir ler a área de transferência</label>
+    </section>
     <p id="status" class="status" role="status"></p>
     <p id="browser-info" class="status"></p>
   </main>

@@ -1,15 +1,16 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage } from 'electron'
+import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { DesktopAgent } from './agent'
+import { ComputerTools } from './computer'
 import { findBrowser } from './findBrowser'
-import { loadSettings, saveSettings } from './settings'
+import { defaultSettings, loadSettings, saveSettings } from './settings'
 import type { Settings } from './settings'
 import { DesktopConnection } from './wsClient'
 import type { ConnectionStatus } from './wsClient'
 
 let window: BrowserWindow | null = null
 let tray: Tray | null = null
-let settings: Settings = { serverUrl: '', token: '' }
+let settings: Settings = defaultSettings()
 let connection: DesktopConnection | null = null
 let agent: DesktopAgent | null = null
 let quitting = false
@@ -36,6 +37,10 @@ function appState(): Dict {
     status,
     browser: findBrowser()?.name ?? null,
     version: app.getVersion(),
+    workspaces: settings.workspaces,
+    allowShell: settings.allowShell,
+    allowScreen: settings.allowScreen,
+    allowClipboardRead: settings.allowClipboardRead,
   }
 }
 
@@ -105,7 +110,7 @@ function registerIpc(): void {
     const code = String(token || '').trim()
     if (!/^https?:\/\//.test(url)) throw new Error('Informe um endereço válido do servidor (https://…).')
     if (!code) throw new Error('Cole o código de pareamento gerado no ZaiZai.')
-    settings = { serverUrl: url, token: code }
+    settings = { ...settings, serverUrl: url, token: code }
     saveSettings(app.getPath('userData'), settings)
     connection?.restart()
     refreshTray()
@@ -122,6 +127,36 @@ function registerIpc(): void {
     connection?.stop()
     refreshTray()
     showPairing()
+    return appState()
+  })
+  ipcMain.handle('desktop:pick-workspace', async () => {
+    const picked = await dialog.showOpenDialog(window!, { properties: ['openDirectory', 'createDirectory'] })
+    if (!picked.canceled && picked.filePaths[0]) {
+      const folder = picked.filePaths[0]
+      if (!settings.workspaces.includes(folder)) {
+        settings = { ...settings, workspaces: [...settings.workspaces, folder] }
+        saveSettings(app.getPath('userData'), settings)
+        connection?.restart()
+      }
+    }
+    return appState()
+  })
+  ipcMain.handle('desktop:remove-workspace', (_event, path: unknown) => {
+    settings = { ...settings, workspaces: settings.workspaces.filter(item => item !== String(path || '')) }
+    saveSettings(app.getPath('userData'), settings)
+    connection?.restart()
+    return appState()
+  })
+  ipcMain.handle('desktop:save-computer-settings', (_event, value: unknown) => {
+    const next = (value && typeof value === 'object' ? value : {}) as Dict
+    settings = {
+      ...settings,
+      allowShell: next.allowShell === true,
+      allowScreen: next.allowScreen === true,
+      allowClipboardRead: next.allowClipboardRead === true,
+    }
+    saveSettings(app.getPath('userData'), settings)
+    connection?.restart()
     return appState()
   })
 }
@@ -161,9 +196,13 @@ if (!app.requestSingleInstanceLock()) {
     agent = new DesktopAgent(
       join(app.getPath('userData'), 'browser-profiles'),
       (botId, message) => connection?.publish(botId, message))
+    const computer = new ComputerTools(
+      () => settings,
+      { clipboard, shell, desktopCapturer })
     connection = new DesktopConnection(
       () => settings,
       agent,
+      computer,
       app.getVersion(),
       next => {
         status = next

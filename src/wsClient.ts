@@ -1,5 +1,6 @@
 import WebSocket from 'ws'
 import { DesktopAgent, RpcError } from './agent'
+import type { ComputerTools } from './computer'
 import type { Settings } from './settings'
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
@@ -24,6 +25,7 @@ export class DesktopConnection {
   constructor(
     private readonly getSettings: () => Settings,
     private readonly agent: DesktopAgent,
+    private readonly computer: ComputerTools,
     private readonly version: string,
     private readonly onStatus: (status: ConnectionStatus) => void,
   ) {}
@@ -82,6 +84,7 @@ export class DesktopConnection {
     ws.on('open', () => {
       this.attempts = 0
       this.setStatus('connected')
+      ws.send(JSON.stringify({ kind: 'capabilities', capabilities: this.computer.capabilities() }))
       if (this.pingTimer) clearInterval(this.pingTimer)
       this.pingTimer = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ kind: 'ping' }))
@@ -121,6 +124,23 @@ export class DesktopConnection {
       case 'snapshot': return agent.snapshotPage(params)
       case 'agent_screenshot': return agent.agentScreenshot(params)
       case 'check': return agent.check(params)
+      default: return this.dispatchComputer(method, params)
+    }
+  }
+
+  private async dispatchComputer(method: string, params: Dict): Promise<unknown> {
+    const computer = this.computer
+    switch (method) {
+      case 'computer_info': return computer.computerInfo()
+      case 'fs_list': return computer.fsList(params)
+      case 'fs_read': return computer.fsRead(params)
+      case 'fs_write': return computer.fsWrite(params)
+      case 'fs_search': return computer.fsSearch(params)
+      case 'shell_exec': return computer.shellExec(params)
+      case 'clipboard_read': return computer.clipboardRead()
+      case 'clipboard_write': return computer.clipboardWrite(params)
+      case 'app_open': return computer.appOpen(params)
+      case 'screen_snapshot': return computer.screenSnapshot()
       default: throw new RpcError(`Método desconhecido do computador: ${method}`, 400)
     }
   }

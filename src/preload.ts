@@ -7,4 +7,11 @@ contextBridge.exposeInMainWorld('zaiDesk', {
     ipcRenderer.invoke('desktop:save-pairing', serverUrl, token),
   openWeb: () => ipcRenderer.invoke('desktop:open-web'),
   unpair: () => ipcRenderer.invoke('desktop:unpair'),
+  pickWorkspace: () => ipcRenderer.invoke('desktop:pick-workspace'),
+  removeWorkspace: (path: string) => ipcRenderer.invoke('desktop:remove-workspace', path),
+  saveComputerSettings: (value: {
+    allowShell: boolean
+    allowScreen: boolean
+    allowClipboardRead: boolean
+  }) => ipcRenderer.invoke('desktop:save-computer-settings', value),
 })

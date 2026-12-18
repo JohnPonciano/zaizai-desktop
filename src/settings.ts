@@ -4,9 +4,21 @@ import { join } from 'node:path'
 export interface Settings {
   serverUrl: string
   token: string
+  /** Pastas que os bots podem ler/escrever (escolhidas pela pessoa). */
+  workspaces: string[]
+  allowShell: boolean
+  allowScreen: boolean
+  allowClipboardRead: boolean
 }
 
 export const DEFAULT_SERVER_URL = 'https://zaizai.xunseen.com'
+
+export function defaultSettings(): Settings {
+  return {
+    serverUrl: DEFAULT_SERVER_URL, token: '', workspaces: [],
+    allowShell: false, allowScreen: false, allowClipboardRead: false,
+  }
+}
 
 export function settingsPath(userDataDir: string): string {
   return join(userDataDir, 'settings.json')
@@ -14,16 +26,23 @@ export function settingsPath(userDataDir: string): string {
 
 export function loadSettings(userDataDir: string): Settings {
   const path = settingsPath(userDataDir)
-  if (!existsSync(path)) return { serverUrl: DEFAULT_SERVER_URL, token: '' }
+  const fallback = defaultSettings()
+  if (!existsSync(path)) return fallback
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<Settings>
     return {
       serverUrl: typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()
         ? parsed.serverUrl.trim().replace(/\/$/, '') : DEFAULT_SERVER_URL,
       token: typeof parsed.token === 'string' ? parsed.token.trim() : '',
+      workspaces: Array.isArray(parsed.workspaces)
+        ? parsed.workspaces.filter(value => typeof value === 'string' && value.trim()).map(value => String(value))
+        : [],
+      allowShell: parsed.allowShell === true,
+      allowScreen: parsed.allowScreen === true,
+      allowClipboardRead: parsed.allowClipboardRead === true,
     }
   } catch {
-    return { serverUrl: DEFAULT_SERVER_URL, token: '' }
+    return fallback
   }
 }
 
