@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('zaiDesk', {
   cancelLogin: () => ipcRenderer.invoke('desktop:cancel-login'),
   openWeb: () => ipcRenderer.invoke('desktop:open-web'),
   unpair: () => ipcRenderer.invoke('desktop:unpair'),
+  logout: () => ipcRenderer.invoke('desktop:logout'),
   pickWorkspace: () => ipcRenderer.invoke('desktop:pick-workspace'),
   removeWorkspace: (path: string) => ipcRenderer.invoke('desktop:remove-workspace', path),
   saveComputerSettings: (value: {

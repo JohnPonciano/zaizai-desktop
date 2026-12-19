@@ -1,12 +1,12 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
 import { DesktopAgent } from './agent'
 import { DeviceLogin } from './deviceLogin'
 import { ComputerTools } from './computer'
 import { findBrowser } from './findBrowser'
 import { defaultSettings, loadSettings, saveSettings } from './settings'
-import type { Settings } from './settings'
+import type { Settings, TokenCipher } from './settings'
 import { DesktopConnection } from './wsClient'
 import type { ConnectionStatus } from './wsClient'
 
@@ -18,6 +18,11 @@ let deviceLogin: DeviceLogin | null = null
 let agent: DesktopAgent | null = null
 let quitting = false
 let status: ConnectionStatus = 'disconnected'
+let cipher: TokenCipher | null = null
+
+function persist(): void {
+  saveSettings(app.getPath('userData'), settings, cipher)
+}
 
 function iconPath(): string {
   return join(__dirname, '..', 'build', 'icon.png')
@@ -26,6 +31,72 @@ function iconPath(): string {
 function loadWeb(): void {
   if (!window) return
   void window.loadURL(settings.serverUrl)
+}
+
+const WEB_SESSION_COOKIE = 'dot_session'
+
+/** Janela logada sem segunda tela de login: tem cookie válido, usa; senão troca um código único do app. */
+async function loadWebWithSession(): Promise<void> {
+  if (!window) return
+  if (!settings.token) {
+    loadWeb()
+    return
+  }
+  try {
+    // Escopo por servidor: cookie de outro servidor (trocado no pareamento)
+    // não conta — só o do endereço configurado pula a troca de código.
+    const cookies = await window.webContents.session.cookies.get({
+      name: WEB_SESSION_COOKIE, url: settings.serverUrl,
+    })
+    const valid = cookies.some(cookie => !cookie.expirationDate || cookie.expirationDate * 1000 > Date.now())
+    if (valid) {
+      loadWeb()
+      return
+    }
+    const response = await fetch(`${settings.serverUrl}/api/desktop/session-code`, {
+      method: 'POST',
+      headers: { 'X-Dot-Request': '1', 'X-Desktop-Token': settings.token },
+    })
+    if (!response.ok) throw new Error('sem código')
+    const body = await response.json() as { code?: string }
+    if (!body.code) throw new Error('sem código')
+    await window.loadURL(`${settings.serverUrl}/api/desktop/session?code=${encodeURIComponent(body.code)}`)
+  } catch {
+    loadWeb()
+  }
+}
+
+async function logout(): Promise<Dict> {
+  deviceLogin?.cancel()
+  connection?.stop()
+  // Limpeza local primeiro e sem esperar a rede: sair tem que sair mesmo se o
+  // servidor estiver lento ou fora do ar. A revogação roda em segundo plano,
+  // com timeout curto, usando o token capturado antes de limpar.
+  const token = settings.token
+  const serverUrl = settings.serverUrl
+  settings = { ...settings, token: '', storedTokenEnc: '', deviceCode: '', deviceUserCode: '' }
+  persist()
+  if (window) {
+    await window.webContents.session.clearStorageData().catch(() => undefined)
+  }
+  refreshTray()
+  showPairing()
+  if (token) {
+    void (async () => {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5000)
+      try {
+        await fetch(`${serverUrl}/api/desktop/me`, {
+          method: 'DELETE',
+          signal: controller.signal,
+          headers: { 'X-Dot-Request': '1', 'X-Desktop-Token': token },
+        })
+      } catch { /* revogação não chegou: o token local já foi apagado */ } finally {
+        clearTimeout(timer)
+      }
+    })()
+  }
+  return appState()
 }
 
 function showPairing(): void {
@@ -64,8 +135,9 @@ function refreshTray(): void {
     : 'ZaiZai — não pareado'
   tray.setToolTip(label)
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Abrir o ZaiZai', click: () => { window?.show(); window?.focus(); loadWeb() } },
+    { label: 'Abrir o ZaiZai', click: () => { window?.show(); window?.focus(); void loadWebWithSession() } },
     { label: 'Parear este computador…', click: () => { window?.show(); showPairing() } },
+    { label: 'Sair da conta', enabled: Boolean(state.paired), click: () => { void logout() } },
     { type: 'separator' },
     { label: label, enabled: false },
     { type: 'separator' },
@@ -97,7 +169,7 @@ function createWindow(): void {
     }
   })
   window.on('closed', () => { window = null })
-  if (settings.token) loadWeb()
+  if (settings.token) void loadWebWithSession()
   else showPairing()
 }
 
@@ -120,15 +192,15 @@ function registerIpc(): void {
     const code = String(token || '').trim()
     if (!/^https?:\/\//.test(url)) throw new Error('Informe um endereço válido do servidor (https://…).')
     if (!code) throw new Error('Cole o código de pareamento gerado no ZaiZai.')
-    settings = { ...settings, serverUrl: url, token: code }
-    saveSettings(app.getPath('userData'), settings)
+    settings = { ...settings, serverUrl: url, token: code, storedTokenEnc: undefined }
+    persist()
     connection?.restart()
     refreshTray()
-    loadWeb()
+    void loadWebWithSession()
     return appState()
   })
   ipcMain.handle('desktop:open-web', () => {
-    loadWeb()
+    void loadWebWithSession()
     return appState()
   })
   ipcMain.handle('desktop:start-login', async () => {
@@ -140,26 +212,19 @@ function registerIpc(): void {
   })
   ipcMain.handle('desktop:cancel-login', () => {
     settings = { ...settings, deviceCode: '', deviceUserCode: '' }
-    saveSettings(app.getPath('userData'), settings)
+    persist()
     deviceLogin?.cancel()
     return appState()
   })
-  ipcMain.handle('desktop:unpair', () => {
-    deviceLogin?.cancel()
-    settings = { ...settings, token: '', deviceCode: '', deviceUserCode: '' }
-    saveSettings(app.getPath('userData'), settings)
-    connection?.stop()
-    refreshTray()
-    showPairing()
-    return appState()
-  })
+  ipcMain.handle('desktop:logout', () => logout())
+  ipcMain.handle('desktop:unpair', () => logout())
   ipcMain.handle('desktop:pick-workspace', async () => {
     const picked = await dialog.showOpenDialog(window!, { properties: ['openDirectory', 'createDirectory'] })
     if (!picked.canceled && picked.filePaths[0]) {
       const folder = picked.filePaths[0]
       if (!settings.workspaces.includes(folder)) {
         settings = { ...settings, workspaces: [...settings.workspaces, folder] }
-        saveSettings(app.getPath('userData'), settings)
+        persist()
         connection?.restart()
       }
     }
@@ -167,7 +232,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('desktop:remove-workspace', (_event, path: unknown) => {
     settings = { ...settings, workspaces: settings.workspaces.filter(item => item !== String(path || '')) }
-    saveSettings(app.getPath('userData'), settings)
+    persist()
     connection?.restart()
     return appState()
   })
@@ -179,7 +244,7 @@ function registerIpc(): void {
       allowScreen: next.allowScreen === true,
       allowClipboardRead: next.allowClipboardRead === true,
     }
-    saveSettings(app.getPath('userData'), settings)
+    persist()
     connection?.restart()
     return appState()
   })
@@ -216,7 +281,16 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(() => {
-    settings = loadSettings(app.getPath('userData'))
+    cipher = safeStorage.isEncryptionAvailable() ? {
+      encrypt: plain => {
+        try { return safeStorage.encryptString(plain).toString('base64') } catch { return null }
+      },
+      decrypt: encoded => {
+        try { return safeStorage.decryptString(Buffer.from(encoded, 'base64')) } catch { return null }
+      },
+    } : null
+    settings = loadSettings(app.getPath('userData'), cipher)
+    persist() // migra token puro legado para cifrado na primeira abertura
     agent = new DesktopAgent(
       join(app.getPath('userData'), 'browser-profiles'),
       (botId, message) => connection?.publish(botId, message))
@@ -236,16 +310,16 @@ if (!app.requestSingleInstanceLock()) {
       () => settings.serverUrl,
       (deviceCode, deviceUserCode) => {
         settings = { ...settings, deviceCode, deviceUserCode }
-        saveSettings(app.getPath('userData'), settings)
+        persist()
       },
       {
         openExternal: url => shell.openExternal(url),
         onAuthorized: token => {
-          settings = { ...settings, token, deviceCode: '', deviceUserCode: '' }
-          saveSettings(app.getPath('userData'), settings)
+          settings = { ...settings, token, storedTokenEnc: undefined, deviceCode: '', deviceUserCode: '' }
+          persist()
           connection?.restart()
           refreshTray()
-          loadWeb()
+          void loadWebWithSession()
         },
         onChanged: () => refreshTray(),
       })
