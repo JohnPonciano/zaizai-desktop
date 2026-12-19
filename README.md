@@ -46,7 +46,14 @@ bots (worker) ──browser.py───────────────┘ (
   computador anunciou nas capacidades (`shell`, `screen`, `clipboardRead`,
   nº de pastas).
 - `src/main.ts` — janela (carrega o ZaiZai em produção), tray (fechar esconde
-  na bandeja), tela local de pareamento (`renderer/`), IPC mínimo.
+  na bandeja), tela local de pareamento (`renderer/`), IPC mínimo. Login único:
+  com o token do pareamento, a janela pede um código de sessão ao servidor e
+  abre já logada (cookie web normal); o menu da bandeja tem **Sair da conta**
+  (revoga pareamento + sessão no servidor e limpa os cookies locais). Uma
+  instância só: abrir de novo foca a janela existente.
+- `src/settings.ts` — `settings.json` em `userData`; o token do pareamento é
+  guardado **cifrado** (`safeStorage`: DPAPI no Windows, libsecret no Linux) e
+  o arquivo antigo com token puro é migrado na primeira abertura.
 - Backend (repo `hatchbot`): `desktop_machines` (migração 064), hub WS em
   `backend/app/desktop.py`, rotas `/api/desktop/machines`, roteamento em
   `backend/app/browser.py` (máquina online tem prioridade; sem ela, nuvem) e
@@ -56,7 +63,8 @@ bots (worker) ──browser.py───────────────┘ (
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores
 sem assinatura (SmartScreen avisa na primeira abertura); atualização automática
-configurada para o GitHub Releases, mas ainda não ligada na UI.
+configurada para o GitHub Releases, mas ainda não ligada na UI. Sem
+`libsecret`/keychain no Linux o token volta ao formato puro (só nesse caso).
 
 ## Desenvolvimento
 
