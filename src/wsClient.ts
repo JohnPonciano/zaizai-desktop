@@ -16,6 +16,8 @@ function platformName(): string {
 /** Liga o computador ao servidor: comandos RPC, tela do painel e heartbeat. */
 export class DesktopConnection {
   status: ConnectionStatus = 'disconnected'
+  /** Motivo do último fechamento vindo do servidor (ex.: versão mínima). */
+  lastCloseReason = ''
   private ws: WebSocket | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -92,7 +94,9 @@ export class DesktopConnection {
     })
     ws.on('message', raw => { void this.onMessage(ws, raw.toString()) })
     ws.on('error', () => this.setStatus('error'))
-    ws.on('close', () => {
+    ws.on('close', (_code, reason) => {
+      const text = (reason?.toString('utf8') || '').trim()
+      if (text) this.lastCloseReason = text
       if (this.ws === ws) this.ws = null
       if (this.pingTimer) clearInterval(this.pingTimer)
       this.pingTimer = null

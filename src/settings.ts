@@ -18,6 +18,8 @@ export interface Settings {
   allowShell: boolean
   allowScreen: boolean
   allowClipboardRead: boolean
+  /** Abrir com o sistema (minimizado na bandeja). Ligado por padrão. */
+  autoStart: boolean
 }
 
 /** Cifragem do token no disco (DPAPI/libsecret via safeStorage do Electron). */
@@ -32,6 +34,7 @@ export function defaultSettings(): Settings {
   return {
     serverUrl: DEFAULT_SERVER_URL, token: '', deviceCode: '', deviceUserCode: '',
     workspaces: [], allowShell: false, allowScreen: false, allowClipboardRead: false,
+    autoStart: true,
   }
 }
 
@@ -70,6 +73,7 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
       allowShell: parsed.allowShell === true,
       allowScreen: parsed.allowScreen === true,
       allowClipboardRead: parsed.allowClipboardRead === true,
+      autoStart: parsed.autoStart !== false,
     }
   } catch {
     return fallback
