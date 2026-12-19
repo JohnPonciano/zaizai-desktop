@@ -495,6 +495,13 @@ export class DesktopAgent {
     return session
   }
 
+  private assertAgentCurrent(session: BotSession, generation: number, agent: AgentState | null): void {
+    if (this.paused || generation !== this.pauseGeneration || !agent
+      || session.agent !== agent || agent.paused || agent.stopped) {
+      throw new RpcError('A navegação foi pausada ou interrompida.', 409)
+    }
+  }
+
   // ---------------------------------------------------------------------- RPC
 
   async profileStatus(params: Dict): Promise<Dict> {
@@ -570,7 +577,10 @@ export class DesktopAgent {
   }
 
   async agentScreenshot(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.runningAgent(String(params.bot_id || ''))
+    const agent = session.agent
+    this.assertAgentCurrent(session, generation, agent)
     const page = session.page
     if (!page || page.isClosed() || !page.url().startsWith('http')) {
       throw new RpcError('Não há uma página aberta para capturar.', 409)
@@ -582,14 +592,13 @@ export class DesktopAgent {
       const root = document.scrollingElement || document.documentElement
       return Math.max(innerWidth, root.scrollWidth) * Math.max(innerHeight, root.scrollHeight)
     }`)) ?? 0
+    this.assertAgentCurrent(session, generation, agent)
     if (pixels > CAPTURE_MAX_PIXELS) {
       throw new RpcError('A página é grande demais para uma captura inteira.', 413)
     }
     const image = await page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', timeout: 12_000 })
       .catch(() => { throw new RpcError('Não consegui capturar a página inteira.', 502) })
-    if (session.agent?.paused || session.agent?.stopped) {
-      throw new RpcError('A navegação foi pausada ou interrompida.', 409)
-    }
+    this.assertAgentCurrent(session, generation, agent)
     if (image.length > CAPTURE_MAX_BYTES) {
       throw new RpcError('A captura da página inteira excedeu 10 MB.', 413)
     }
@@ -597,13 +606,16 @@ export class DesktopAgent {
   }
 
   async agentAct(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.runningAgent(String(params.bot_id || ''))
     const agent = session.agent!
     if (agent.stopped) return { ok: false, stopped: true }
     if (agent.paused) return { ok: false, paused: true }
     session.agent = { ...agent, step: String(params.label || '').slice(0, 160) || 'Trabalhando…' }
+    const active = session.agent
     await this.publishState(session)
-    const error = await this.act(session, params)
+    this.assertAgentCurrent(session, generation, active)
+    const error = await this.act(session, params, generation, active)
     return { ok: error === null, error }
   }
 
@@ -714,7 +726,9 @@ export class DesktopAgent {
     return { url: page.url(), title: '', text: '', elements: [] }
   }
 
-  private async humanMove(session: BotSession, page: Page, x: number, y: number): Promise<void> {
+  private async humanMove(
+    session: BotSession, page: Page, x: number, y: number, ensureActive: () => void,
+  ): Promise<void> {
     const { x: sx, y: sy } = session.mouse
     const dist = Math.max(Math.abs(x - sx), Math.abs(y - sy))
     const steps = Math.max(6, Math.min(24, Math.trunc(dist / 40)))
@@ -723,6 +737,7 @@ export class DesktopAgent {
     const norm = Math.max(1, Math.hypot(px, py))
     const bend = between(-0.12, 0.12) * dist
     for (let i = 1; i <= steps; i++) {
+      ensureActive()
       const t = i / steps
       const arc = Math.sin(Math.PI * t) * bend
       const jitter = i < steps ? between(-1.5, 1.5) : 0
@@ -731,6 +746,7 @@ export class DesktopAgent {
         sy + (y - sy) * t * t + (py / norm) * arc + jitter)
       await sleep(between(8, 22))
     }
+    ensureActive()
     await page.mouse.move(x, y)
     session.mouse = { x, y }
     await sleep(between(90, 220))
@@ -775,15 +791,21 @@ export class DesktopAgent {
     }
   }
 
-  private async act(session: BotSession, step: Dict): Promise<string | null> {
+  private async act(
+    session: BotSession, step: Dict, generation = this.pauseGeneration, agent = session.agent,
+  ): Promise<string | null> {
+    const ensureActive = () => this.assertAgentCurrent(session, generation, agent)
+    ensureActive()
     const page = session.page
     if (!page || page.isClosed()) return 'Nenhuma aba aberta.'
     await this.ensureCursor(page)
+    ensureActive()
     const kind = String(step.do || '')
     try {
       if (kind === 'navigate') {
         const url = normalizeUrl(String(step.url || ''), { allowPrivate: true })
         if (!url) return 'Endereço não permitido.'
+        ensureActive()
         await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
       } else if (kind === 'click') {
         const index = Math.trunc(clamp(step.index, 1, 500))
@@ -792,7 +814,8 @@ export class DesktopAgent {
         const box = await this.visibleBox(target)
         if (!box) return 'O elemento não está visível.'
         const before = await this.fingerprint(page)
-        await this.humanMove(session, page, box.x + box.width / 2 + between(-2, 2), box.y + box.height / 2 + between(-2, 2))
+        await this.humanMove(session, page, box.x + box.width / 2 + between(-2, 2), box.y + box.height / 2 + between(-2, 2), ensureActive)
+        ensureActive()
         await page.mouse.down()
         await sleep(between(50, 120))
         await page.mouse.up()
@@ -801,7 +824,8 @@ export class DesktopAgent {
         const x = clamp(step.x, 0, 1) * VIEWPORT.width
         const y = clamp(step.y, 0, 1) * VIEWPORT.height
         const before = await this.fingerprint(page)
-        await this.humanMove(session, page, x, y)
+        await this.humanMove(session, page, x, y, ensureActive)
+        ensureActive()
         await page.mouse.down()
         await sleep(between(50, 120))
         await page.mouse.up()
@@ -814,30 +838,39 @@ export class DesktopAgent {
         if (!target) return 'Não encontrei o campo na tela.'
         const box = await this.visibleBox(target)
         if (box) {
-          await this.humanMove(session, page, box.x + box.width / 2, box.y + box.height / 2)
+          await this.humanMove(session, page, box.x + box.width / 2, box.y + box.height / 2, ensureActive)
+          ensureActive()
           await page.mouse.down()
           await sleep(between(40, 90))
           await page.mouse.up()
         }
         const text = String(step.text || '').slice(0, 4000)
+        ensureActive()
         if (text.length > 300) await page.keyboard.insertText(text)
-        else await page.keyboard.type(text, { delay: between(45, 95) })
+        else for (const character of text) {
+          ensureActive()
+          await page.keyboard.type(character, { delay: between(45, 95) })
+        }
         if (step.submit) {
           await sleep(between(200, 400))
+          ensureActive()
           await page.keyboard.press('Enter')
         }
       } else if (kind === 'key') {
         const key = String(step.key || '')
         if (!KEY_RE.test(key)) return 'Tecla inválida.'
         await sleep(between(80, 200))
+        ensureActive()
         await page.keyboard.press(key)
       } else if (kind === 'scroll') {
         const cx = VIEWPORT.width / 2
         const cy = VIEWPORT.height / 2
+        ensureActive()
         await page.mouse.move(cx, cy)
         session.mouse = { x: cx, y: cy }
         const total = step.direction === 'up' ? -650 : 650
         for (const part of [0.5, 0.3, 0.2]) {
+          ensureActive()
           await page.mouse.wheel(0, total * part)
           await sleep(between(120, 300))
         }

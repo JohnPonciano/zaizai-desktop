@@ -69,3 +69,39 @@ test('pause invalidates an agent start still waiting for Chrome, even after resu
   await assert.rejects(pending, error => error.status === 409)
   assert.equal(session.agent, null)
 })
+
+test('an action awaiting state publication cannot act after pause', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  const session = { agent: { paused: false, stopped: false } }
+  agent.sessions.set('test', session)
+  let published
+  agent.publishState = () => new Promise(resolve => { published = resolve })
+  let acted = false
+  agent.act = async () => { acted = true }
+  const pending = agent.agentAct({ bot_id: 'test', do: 'click' })
+  const finishPublication = published
+  agent.setPaused(true)
+  finishPublication()
+  await assert.rejects(pending, error => error.status === 409)
+  assert.equal(acted, false)
+})
+
+test('an in-flight screenshot is never returned after pause', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let captured
+  let started
+  const ready = new Promise(resolve => { started = resolve })
+  const page = {
+    isClosed: () => false, url: () => 'https://example.org/',
+    screenshot: () => { started(); return new Promise(resolve => { captured = resolve }) },
+  }
+  const session = { page, agent: { paused: false, stopped: false } }
+  agent.sessions.set('test', session)
+  agent.evalJs = async () => 100
+  agent.publishState = async () => {}
+  const pending = agent.agentScreenshot({ bot_id: 'test' })
+  await ready
+  agent.setPaused(true)
+  captured(Buffer.from('private-image'))
+  await assert.rejects(pending, error => error.status === 409)
+})
