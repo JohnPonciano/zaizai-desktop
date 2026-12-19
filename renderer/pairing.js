@@ -80,7 +80,9 @@ function render(state) {
     browserEl.textContent = 'Nenhum Chrome/Edge encontrado neste computador. Instale o Google Chrome ou o Microsoft Edge para os bots navegarem por aqui.'
     browserEl.className = 'status err'
   }
-  if (state.paired) {
+  if (state.serverMessage) {
+    setStatus(state.serverMessage, 'err')
+  } else if (state.paired) {
     setStatus(state.status === 'connected' ? 'Conectado. Os bots já podem usar este computador.' : 'Pareado — conectando…', state.status === 'connected' ? 'ok' : '')
   }
 }

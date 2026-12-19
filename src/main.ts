@@ -1,6 +1,11 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
+import { autoUpdater } from 'electron-updater'
+
+// Atualização só instala pelo clique explícito em "Reiniciar para atualizar" —
+// sair do app nunca instala nada por baixo dos panos.
+autoUpdater.autoInstallOnAppQuit = false
 import { DesktopAgent } from './agent'
 import { DeviceLogin } from './deviceLogin'
 import { ComputerTools } from './computer'
@@ -17,6 +22,7 @@ let connection: DesktopConnection | null = null
 let deviceLogin: DeviceLogin | null = null
 let agent: DesktopAgent | null = null
 let quitting = false
+let updateReady = false
 let status: ConnectionStatus = 'disconnected'
 let cipher: TokenCipher | null = null
 
@@ -116,7 +122,23 @@ function appState(): Dict {
     allowScreen: settings.allowScreen,
     allowClipboardRead: settings.allowClipboardRead,
     deviceLogin: deviceLogin?.state() ?? { waiting: false, userCode: '', error: null },
+    serverMessage: connection?.lastCloseReason ?? '',
+    updateReady,
   }
+}
+
+function applyAutostart(): void {
+  if (!app.isPackaged) return
+  try {
+    app.setLoginItemSettings({ openAtLogin: settings.autoStart, args: ['--hidden'] })
+  } catch { /* plataforma sem suporte (Linux usa autostart do ambiente) */ }
+}
+
+function checkForUpdates(): void {
+  if (!app.isPackaged) return
+  autoUpdater.autoDownload = true
+  autoUpdater.allowPrerelease = false
+  void autoUpdater.checkForUpdates().catch(() => undefined)
 }
 
 function platformLabel(): string {
@@ -137,6 +159,23 @@ function refreshTray(): void {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir o ZaiZai', click: () => { window?.show(); window?.focus(); void loadWebWithSession() } },
     { label: 'Parear este computador…', click: () => { window?.show(); showPairing() } },
+    {
+      label: updateReady ? 'Reiniciar para atualizar' : 'Procurar atualizações',
+      click: () => {
+        if (updateReady) autoUpdater.quitAndInstall()
+        else checkForUpdates()
+      },
+    },
+    {
+      label: 'Iniciar com o sistema',
+      type: 'checkbox',
+      checked: settings.autoStart,
+      click: item => {
+        settings = { ...settings, autoStart: item.checked }
+        persist()
+        applyAutostart()
+      },
+    },
     { label: 'Sair da conta', enabled: Boolean(state.paired), click: () => { void logout() } },
     { type: 'separator' },
     { label: label, enabled: false },
@@ -169,6 +208,7 @@ function createWindow(): void {
     }
   })
   window.on('closed', () => { window = null })
+  if (process.argv.includes('--hidden')) window.hide()
   if (settings.token) void loadWebWithSession()
   else showPairing()
 }
@@ -325,8 +365,17 @@ if (!app.requestSingleInstanceLock()) {
       })
     Menu.setApplicationMenu(appMenu())
     registerIpc()
+    try { app.setAppUserModelId('com.xunseen.zaizai') } catch { /* só Windows */ }
+    autoUpdater.on('update-downloaded', () => {
+      updateReady = true
+      refreshTray()
+    })
+    autoUpdater.on('error', () => undefined)
     createWindow()
     createTray()
+    applyAutostart()
+    checkForUpdates()
+    setInterval(checkForUpdates, 6 * 60 * 60 * 1000)
     if (settings.token) connection.start()
     else if (settings.deviceCode) deviceLogin.resume(settings.deviceCode, settings.deviceUserCode)
   })

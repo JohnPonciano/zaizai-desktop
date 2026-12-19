@@ -16,6 +16,8 @@ function platformName(): string {
 /** Liga o computador ao servidor: comandos RPC, tela do painel e heartbeat. */
 export class DesktopConnection {
   status: ConnectionStatus = 'disconnected'
+  /** Motivo do último fechamento vindo do servidor (ex.: versão mínima). */
+  lastCloseReason = ''
   private ws: WebSocket | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -37,6 +39,7 @@ export class DesktopConnection {
 
   stop(): void {
     this.stopped = true
+    this.lastCloseReason = ''
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.pingTimer) clearInterval(this.pingTimer)
     this.reconnectTimer = null
@@ -83,6 +86,7 @@ export class DesktopConnection {
     this.ws = ws
     ws.on('open', () => {
       this.attempts = 0
+      this.lastCloseReason = ''
       this.setStatus('connected')
       ws.send(JSON.stringify({ kind: 'capabilities', capabilities: this.computer.capabilities() }))
       if (this.pingTimer) clearInterval(this.pingTimer)
@@ -92,7 +96,9 @@ export class DesktopConnection {
     })
     ws.on('message', raw => { void this.onMessage(ws, raw.toString()) })
     ws.on('error', () => this.setStatus('error'))
-    ws.on('close', () => {
+    ws.on('close', (_code, reason) => {
+      const text = (reason?.toString('utf8') || '').trim()
+      if (text) this.lastCloseReason = text
       if (this.ws === ws) this.ws = null
       if (this.pingTimer) clearInterval(this.pingTimer)
       this.pingTimer = null
