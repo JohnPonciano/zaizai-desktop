@@ -23,10 +23,15 @@ function isPrivateIp(address: string): boolean {
     a >= 224
 }
 
+function bareHost(hostname: string): string {
+  // URL.hostname mantém os colchetes do IPv6 ("[::1]"); isIP precisa sem eles.
+  return hostname.toLowerCase().replace(/^\[|\]$/g, '')
+}
+
 export function isInternalUrl(raw: string): boolean {
   let host: string
   try {
-    host = (new URL(raw).hostname || '').toLowerCase()
+    host = bareHost(new URL(raw).hostname || '')
   } catch {
     return true
   }
@@ -38,13 +43,13 @@ export function isInternalUrl(raw: string): boolean {
 }
 
 function isLocalHost(hostname: string): boolean {
-  const host = hostname.toLowerCase()
+  const host = bareHost(hostname)
   if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true
   return isIP(host) ? isPrivateIp(host) : false
 }
 
 function isMetadataHost(hostname: string): boolean {
-  const host = hostname.toLowerCase()
+  const host = bareHost(hostname)
   return host === '169.254.169.254' || host === 'metadata.google.internal'
 }
 
