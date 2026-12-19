@@ -62,9 +62,22 @@ bots (worker) ──browser.py───────────────┘ (
 
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores
-sem assinatura (SmartScreen avisa na primeira abertura); atualização automática
-configurada para o GitHub Releases, mas ainda não ligada na UI. Sem
-`libsecret`/keychain no Linux o token volta ao formato puro (só nesse caso).
+sem assinatura (SmartScreen avisa na primeira abertura). Sem `libsecret`/
+keychain no Linux o token volta ao formato puro (só nesse caso). O autostart
+usa `setLoginItemSettings` (Windows/macOS); no Linux depende do ambiente
+desktop. A atualização automática (`electron-updater`, provedor GitHub
+Releases) baixa em segundo plano ao iniciar e a cada 6 h — nada é instalado
+sem a pessoa clicar em **Reiniciar para atualizar** na bandeja; no Linux ela
+vale para o AppImage (o `.deb` atualiza pelo gerenciador de pacotes).
+
+## Publicar uma nova versão
+
+1. Suba `version` no `package.json` (ex.: `0.2.0` → `0.3.0`) e commite o código.
+2. Crie e envie a tag `v<versão>` (`git tag v0.3.0 && git push origin v0.3.0`).
+3. O workflow de release gera Windows/Linux e publica na aba Releases; os apps
+   instalados passam a ver a atualização sozinhos.
+4. Para forçar a atualização de todos, defina `DESKTOP_MIN_VERSION` no Coolify
+   (o servidor recusa apps antigos na conexão, com aviso de atualização).
 
 ## Desenvolvimento
 
