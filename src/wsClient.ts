@@ -30,6 +30,7 @@ export class DesktopConnection {
     private readonly computer: ComputerTools,
     private readonly version: string,
     private readonly onStatus: (status: ConnectionStatus) => void,
+    private readonly onNotify?: (payload: { title: string; body: string; url: string }) => void,
   ) {}
 
   start(): void {
@@ -115,6 +116,9 @@ export class DesktopConnection {
   }
 
   private async dispatch(method: string, params: Dict): Promise<unknown> {
+    if (this.getSettings().paused && !['computer_info', 'profile_status'].includes(method)) {
+      throw new RpcError('Computador pausado pela pessoa. Os bots estão usando a nuvem.', 503)
+    }
     const agent = this.agent
     switch (method) {
       case 'profile_status': return agent.profileStatus(params)
@@ -186,7 +190,17 @@ export class DesktopConnection {
       return
     }
     if (kind === 'watch') {
-      void this.agent.watch(String(packet.bot_id || ''), packet.on === true)
+      if (!this.getSettings().paused) {
+        void this.agent.watch(String(packet.bot_id || ''), packet.on === true)
+      }
+      return
+    }
+    if (kind === 'notify') {
+      this.onNotify?.({
+        title: String(packet.title || 'ZaiZai'),
+        body: String(packet.body || ''),
+        url: String(packet.url || '/'),
+      })
     }
   }
 }

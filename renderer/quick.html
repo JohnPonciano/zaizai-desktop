@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>Pergunta rápida — ZaiZai</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #17171c; color: #f4f4f5; font-family: system-ui, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+    textarea {
+      width: 100%; min-height: 88px; resize: none; padding: 12px; border-radius: 12px;
+      border: 1px solid #2a2a33; background: #101012; color: #f4f4f5; font-size: 1rem; font-family: inherit;
+    }
+    textarea:focus { outline: 2px solid #8b5cf6; outline-offset: 1px; }
+    .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+    button {
+      border: 0; border-radius: 999px; padding: 9px 18px; font-size: .9rem; font-weight: 600;
+      cursor: pointer; color: #101012; background: linear-gradient(90deg, #a78bfa, #2dd4bf, #f472b6);
+    }
+    button:disabled { opacity: .55; cursor: wait; }
+    .hint { color: #71717a; font-size: .78rem; flex: 1; }
+    .err { color: #f87171; font-size: .85rem; margin-top: 8px; min-height: 1em; }
+  </style>
+</head>
+<body>
+  <textarea id="text" placeholder="Pergunte para o ZaiZai…" autofocus></textarea>
+  <div class="row">
+    <button id="send" type="button">Enviar</button>
+    <span class="hint">Enter envia · Shift+Enter quebra a linha · Esc fecha</span>
+  </div>
+  <p id="error" class="err" role="alert"></p>
+  <script src="quick.js"></script>
+</body>
+</html>
