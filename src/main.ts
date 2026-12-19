@@ -43,7 +43,11 @@ async function loadWebWithSession(): Promise<void> {
     return
   }
   try {
-    const cookies = await window.webContents.session.cookies.get({ name: WEB_SESSION_COOKIE })
+    // Escopo por servidor: cookie de outro servidor (trocado no pareamento)
+    // não conta — só o do endereço configurado pula a troca de código.
+    const cookies = await window.webContents.session.cookies.get({
+      name: WEB_SESSION_COOKIE, url: settings.serverUrl,
+    })
     const valid = cookies.some(cookie => !cookie.expirationDate || cookie.expirationDate * 1000 > Date.now())
     if (valid) {
       loadWeb()
@@ -65,21 +69,33 @@ async function loadWebWithSession(): Promise<void> {
 async function logout(): Promise<Dict> {
   deviceLogin?.cancel()
   connection?.stop()
-  if (settings.token) {
-    try {
-      await fetch(`${settings.serverUrl}/api/desktop/me`, {
-        method: 'DELETE',
-        headers: { 'X-Dot-Request': '1', 'X-Desktop-Token': settings.token },
-      })
-    } catch { /* sem rede: limpa local do mesmo jeito */ }
-  }
-  settings = { ...settings, token: '', deviceCode: '', deviceUserCode: '' }
+  // Limpeza local primeiro e sem esperar a rede: sair tem que sair mesmo se o
+  // servidor estiver lento ou fora do ar. A revogação roda em segundo plano,
+  // com timeout curto, usando o token capturado antes de limpar.
+  const token = settings.token
+  const serverUrl = settings.serverUrl
+  settings = { ...settings, token: '', storedTokenEnc: '', deviceCode: '', deviceUserCode: '' }
   persist()
   if (window) {
     await window.webContents.session.clearStorageData().catch(() => undefined)
   }
   refreshTray()
   showPairing()
+  if (token) {
+    void (async () => {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5000)
+      try {
+        await fetch(`${serverUrl}/api/desktop/me`, {
+          method: 'DELETE',
+          signal: controller.signal,
+          headers: { 'X-Dot-Request': '1', 'X-Desktop-Token': token },
+        })
+      } catch { /* revogação não chegou: o token local já foi apagado */ } finally {
+        clearTimeout(timer)
+      }
+    })()
+  }
   return appState()
 }
 
@@ -176,7 +192,7 @@ function registerIpc(): void {
     const code = String(token || '').trim()
     if (!/^https?:\/\//.test(url)) throw new Error('Informe um endereço válido do servidor (https://…).')
     if (!code) throw new Error('Cole o código de pareamento gerado no ZaiZai.')
-    settings = { ...settings, serverUrl: url, token: code }
+    settings = { ...settings, serverUrl: url, token: code, storedTokenEnc: undefined }
     persist()
     connection?.restart()
     refreshTray()
@@ -299,7 +315,7 @@ if (!app.requestSingleInstanceLock()) {
       {
         openExternal: url => shell.openExternal(url),
         onAuthorized: token => {
-          settings = { ...settings, token, deviceCode: '', deviceUserCode: '' }
+          settings = { ...settings, token, storedTokenEnc: undefined, deviceCode: '', deviceUserCode: '' }
           persist()
           connection?.restart()
           refreshTray()

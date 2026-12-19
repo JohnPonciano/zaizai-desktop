@@ -4,6 +4,12 @@ import { join } from 'node:path'
 export interface Settings {
   serverUrl: string
   token: string
+  /**
+   * tokenEnc lido do disco que não pôde ser descriptografado (keychain fora do
+   * ar, cifra indisponível). Fica guardado só para o próximo save regravá-lo
+   * intacto em vez de apagar o pareamento. Logout limpa explicitamente ('').
+   */
+  storedTokenEnc?: string
   /** Login por código em andamento (para retomar a espera após reabrir o app). */
   deviceCode: string
   deviceUserCode: string
@@ -40,9 +46,14 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<Settings> & { tokenEnc?: string }
     // Ordem: cifrado (novo) → puro legado (migra no próximo save) → nada.
+    // Se existe tokenEnc mas não dá para descriptografar agora, ele é
+    // preservado para o save não destruir o pareamento por uma falha temporária.
     let token = ''
-    if (typeof parsed.tokenEnc === 'string' && parsed.tokenEnc && cipher) {
-      token = cipher.decrypt(parsed.tokenEnc) ?? ''
+    let storedTokenEnc: string | undefined
+    if (typeof parsed.tokenEnc === 'string' && parsed.tokenEnc) {
+      const decrypted = cipher ? cipher.decrypt(parsed.tokenEnc) : null
+      if (decrypted) token = decrypted
+      else storedTokenEnc = parsed.tokenEnc
     }
     if (!token && typeof parsed.token === 'string') token = parsed.token.trim()
     return {
@@ -50,6 +61,7 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
       serverUrl: typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()
         ? parsed.serverUrl.trim().replace(/\/$/, '') : DEFAULT_SERVER_URL,
       token,
+      storedTokenEnc,
       deviceCode: typeof parsed.deviceCode === 'string' ? parsed.deviceCode.trim() : '',
       deviceUserCode: typeof parsed.deviceUserCode === 'string' ? parsed.deviceUserCode.trim() : '',
       workspaces: Array.isArray(parsed.workspaces)
@@ -68,11 +80,17 @@ export function saveSettings(
   userDataDir: string, settings: Settings, cipher?: TokenCipher | null,
 ): void {
   mkdirSync(userDataDir, { recursive: true })
-  const { token, ...rest } = settings
+  const { token, storedTokenEnc, ...rest } = settings
   const encrypted = token && cipher ? cipher.encrypt(token) : null
-  // Com cifra disponível, o token puro nunca volta ao disco.
+  // Com cifra disponível, o token puro nunca volta ao disco. Sem token novo,
+  // o tokenEnc preservado (que não deu para descriptografar) volta intacto —
+  // só sai com limpeza explícita (storedTokenEnc '').
   const stored = encrypted
     ? { ...rest, tokenEnc: encrypted }
-    : { ...rest, ...(token ? { token } : {}) }
+    : token
+      ? { ...rest, token }
+      : storedTokenEnc
+        ? { ...rest, tokenEnc: storedTokenEnc }
+        : { ...rest }
   writeFileSync(settingsPath(userDataDir), JSON.stringify(stored, null, 2), 'utf8')
 }
