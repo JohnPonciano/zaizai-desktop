@@ -236,8 +236,12 @@ export class DesktopAgent {
 
   get operationGeneration(): number { return this.pauseGeneration }
 
+  private operationValid(generation: number): boolean {
+    return !this.paused && generation === this.pauseGeneration
+  }
+
   ensureOperation(generation: number): void {
-    if (this.paused || generation !== this.pauseGeneration) {
+    if (!this.operationValid(generation)) {
       throw new RpcError('O computador foi pausado. A operação foi interrompida.', 409)
     }
   }
@@ -414,8 +418,10 @@ export class DesktopAgent {
   }
 
   async handleEvent(botId: string, event: Dict): Promise<void> {
+    const generation = this.pauseGeneration
+    if (!this.operationValid(generation)) return
     const session = await this.ensureSession(botId).catch(() => null)
-    if (!session) return
+    if (!session || !this.operationValid(generation)) return
     const kind = String(event.type || '')
     if (kind === 'agent_pause' || kind === 'agent_resume' || kind === 'agent_stop') {
       await this.control(session, kind.slice('agent_'.length))
@@ -423,7 +429,7 @@ export class DesktopAgent {
     }
     if (this.agentDriving(session)) return
     if (kind === 'new_tab') {
-      await this.newTab(session, event.url)
+      await this.newTab(session, event.url, generation)
       return
     }
     if (kind === 'switch_tab') {
@@ -435,6 +441,7 @@ export class DesktopAgent {
       const target = this.findPage(session, event.id)
       if (target) {
         if (this.pages(session).length === 1) await session.context.newPage()
+        if (!this.operationValid(generation)) return
         await suppress(() => target.close())
       }
       return
@@ -442,6 +449,7 @@ export class DesktopAgent {
     const page = session.page
     if (!page || page.isClosed()) return
     if (kind === 'mouse' || kind === 'wheel') await this.ensureCursor(page)
+    if (!this.operationValid(generation)) return
     const x = clamp(event.x, 0, VIEWPORT.width)
     const y = clamp(event.y, 0, VIEWPORT.height)
     try {
@@ -449,10 +457,12 @@ export class DesktopAgent {
         const button = ['left', 'right', 'middle'].includes(String(event.button)) ? String(event.button) : 'left'
         const clicks = Math.trunc(clamp(event.clicks ?? 1, 1, 3))
         await page.mouse.move(x, y)
+        if (!this.operationValid(generation)) return
         if (event.action === 'down') await page.mouse.down({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
         else if (event.action === 'up') await page.mouse.up({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
       } else if (kind === 'wheel') {
         await page.mouse.move(x, y)
+        if (!this.operationValid(generation)) return
         await page.mouse.wheel(clamp(event.dx, -3000, 3000), clamp(event.dy, -3000, 3000))
       } else if (kind === 'text' && typeof event.text === 'string') {
         await page.keyboard.insertText(event.text.slice(0, 4000))
@@ -478,7 +488,7 @@ export class DesktopAgent {
     }
   }
 
-  private async newTab(session: BotSession, rawUrl: unknown): Promise<void> {
+  private async newTab(session: BotSession, rawUrl: unknown, generation: number): Promise<void> {
     if (this.pages(session).length >= MAX_TABS) {
       this.publish(session.botId, { type: 'error', message: `Limite de ${MAX_TABS} abas abertas.` })
       return
@@ -490,6 +500,10 @@ export class DesktopAgent {
       return
     }
     const page = await session.context.newPage()
+    if (!this.operationValid(generation)) {
+      await suppress(() => page.close())
+      return
+    }
     if (url) await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
   }
 

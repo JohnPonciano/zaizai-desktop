@@ -191,3 +191,67 @@ test('unsubscribe cancels a subscription still waiting for Chrome', async () => 
   assert.equal(session.casting, false)
   assert.equal(cast, false)
 })
+
+test('message handler rejects browser input packets while paused', async () => {
+  const { DesktopConnection } = require('../dist/wsClient.js')
+  let forwarded = false
+  const agent = { handleEvent: async () => { forwarded = true } }
+  const connection = new DesktopConnection(() => ({ paused: true }), agent, {}, '0.2.0', () => {})
+  await connection.onMessage({}, JSON.stringify({
+    kind: 'event', bot_id: 'test', event: { type: 'text', text: 'blocked' },
+  }))
+  assert.equal(forwarded, false)
+})
+
+test('input events reject a pause even if resume happens before Chrome finishes opening', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  let typed = false
+  agent.ensureSession = () => new Promise(resolve => { opened = resolve })
+  const pending = agent.handleEvent('test', { type: 'text', text: 'blocked' })
+  agent.setPaused(true)
+  agent.setPaused(false)
+  opened({ agent: null, page: {
+    isClosed: () => false, keyboard: { insertText: async () => { typed = true } },
+  } })
+  await pending
+  assert.equal(typed, false)
+})
+
+test('input events recheck pause after asynchronous cursor setup', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let cursorReady
+  let started
+  const ready = new Promise(resolve => { started = resolve })
+  let moved = false
+  agent.ensureSession = async () => ({ agent: null, page: {
+    isClosed: () => false, mouse: { move: async () => { moved = true } },
+  } })
+  agent.ensureCursor = () => { started(); return new Promise(resolve => { cursorReady = resolve }) }
+  const pending = agent.handleEvent('test', { type: 'mouse', action: 'down' })
+  await ready
+  agent.setPaused(true)
+  cursorReady()
+  await pending
+  assert.equal(moved, false)
+})
+
+test('new-tab input cannot navigate if its tab creation crossed a pause', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  let started
+  const ready = new Promise(resolve => { started = resolve })
+  let navigated = false
+  let closed = false
+  agent.ensureSession = async () => ({ agent: null, context: {
+    pages: () => [],
+    newPage: () => { started(); return new Promise(resolve => { opened = resolve }) },
+  } })
+  const pending = agent.handleEvent('test', { type: 'new_tab', url: 'https://example.org/' })
+  await ready
+  agent.setPaused(true)
+  opened({ goto: async () => { navigated = true }, close: async () => { closed = true } })
+  await pending
+  assert.equal(navigated, false)
+  assert.equal(closed, true)
+})

@@ -197,6 +197,7 @@ export class DesktopConnection {
       return
     }
     if (kind === 'event') {
+      if (this.getSettings().paused) return
       const event = packet.event && typeof packet.event === 'object' ? packet.event as Dict : {}
       void this.agent.handleEvent(String(packet.bot_id || ''), event)
       return
