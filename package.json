@@ -1,6 +1,6 @@
 {
   "name": "zaizai-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "author": "XUNSEEN",
   "description": "ZaiZai no seu computador: os bots dirigem o Chrome/Edge local com perfil próprio por bot.",
@@ -15,6 +15,7 @@
     "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.3.9",
     "playwright-core": "^1.49.1",
     "ws": "^8.18.0"
   },
