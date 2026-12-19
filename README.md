@@ -78,7 +78,7 @@ com **Pausar computador** (os bots voltam para a nuvem; agentes e captura de tel
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores
 sem assinatura (SmartScreen avisa na primeira abertura). Sem `libsecret`/
-keychain no Linux o token volta ao formato puro (só nesse caso). O autostart
+keychain seguro, o token fica apenas na memória (será preciso entrar novamente ao reiniciar); nunca é salvo em texto puro. O autostart
 usa `setLoginItemSettings` (Windows/macOS); no Linux depende do ambiente
 desktop. A atualização automática (`electron-updater`, provedor GitHub
 Releases) baixa em segundo plano ao iniciar e a cada 6 h — nada é instalado

@@ -1,8 +1,8 @@
 import { exec } from 'node:child_process'
 import {
-  existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { RpcError } from './agent'
 
 export interface ComputerSettings {
@@ -43,7 +43,8 @@ const MAX_TEXT_BYTES = 256 * 1024
 const MAX_WRITE_BYTES = 1024 * 1024
 
 function isInside(child: string, root: string): boolean {
-  return child === root || child.startsWith(root + sep)
+  const path = relative(root, child)
+  return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep))
 }
 
 /**
@@ -72,8 +73,8 @@ export class ComputerTools {
   private roots(): string[] {
     return this.getSettings().workspaces
       .filter(path => existsSync(path))
-      .map(path => {
-        try { return realpathSync(path) } catch { return resolve(path) }
+      .flatMap(path => {
+        try { return [realpathSync(path)] } catch { return [] }
       })
   }
 
@@ -85,18 +86,27 @@ export class ComputerTools {
     }
     const raw = typeof pathArg === 'string' && pathArg.trim() ? pathArg.trim() : roots[0]
     const candidate = isAbsolute(raw) ? resolve(raw) : resolve(roots[0], raw)
-    // Para escrita, o arquivo pode não existir: confere o pai real.
-    const probe = existsSync(candidate) ? candidate : dirname(candidate)
-    let realProbe: string
-    try {
-      realProbe = realpathSync(existsSync(probe) ? probe : roots[0])
-    } catch {
-      realProbe = probe
-    }
-    if (!roots.some(root => isInside(realProbe, root) || isInside(candidate, root))) {
+    if (!roots.some(root => isInside(candidate, root))) {
       throw new RpcError('Caminho fora das pastas liberadas neste computador.', 403)
     }
-    return candidate
+    // Para escrita com pastas novas, resolve o ancestral existente mais próximo.
+    // A validação lexical sozinha não detecta links/junctions para fora da pasta.
+    let probe = candidate
+    while (!existsSync(probe) && dirname(probe) !== probe) {
+      try { lstatSync(probe); break } catch { /* também detecta links quebrados */ }
+      probe = dirname(probe)
+    }
+    let realProbe: string
+    try {
+      realProbe = realpathSync(probe)
+    } catch {
+      throw new RpcError('Não foi possível validar o caminho da pasta liberada.', 403)
+    }
+    const canonical = resolve(realProbe, relative(probe, candidate))
+    if (!roots.some(root => isInside(canonical, root))) {
+      throw new RpcError('Caminho fora das pastas liberadas neste computador.', 403)
+    }
+    return canonical
   }
 
   async fsList(params: Dict): Promise<Dict> {
@@ -104,7 +114,7 @@ export class ComputerTools {
     const stat = statSync(dir)
     if (!stat.isDirectory()) throw new RpcError('Não é uma pasta.', 400)
     const entries = readdirSync(dir, { withFileTypes: true })
-      .filter(entry => !SKIP_DIRS.has(entry.name))
+      .filter(entry => !SKIP_DIRS.has(entry.name) && !entry.isSymbolicLink())
       .slice(0, 200)
       .map(entry => {
         const full = join(dir, entry.name)
@@ -189,7 +199,7 @@ export class ComputerTools {
     }
     const command = String(params.command || '').trim().slice(0, 4000)
     if (!command) throw new RpcError('Informe o comando.', 400)
-    const cwd = params.cwd ? this.resolveInWorkspace(params.cwd) : this.roots()[0]
+    const cwd = this.resolveInWorkspace(params.cwd)
     const output = await new Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }>(
       resolvePromise => {
         exec(command, {

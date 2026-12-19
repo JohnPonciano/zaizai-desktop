@@ -89,15 +89,13 @@ export function saveSettings(
   mkdirSync(userDataDir, { recursive: true })
   const { token, storedTokenEnc, ...rest } = settings
   const encrypted = token && cipher ? cipher.encrypt(token) : null
-  // Com cifra disponível, o token puro nunca volta ao disco. Sem token novo,
+  // O token puro nunca volta ao disco, mesmo sem keychain. Sem token novo,
   // o tokenEnc preservado (que não deu para descriptografar) volta intacto —
   // só sai com limpeza explícita (storedTokenEnc '').
   const stored = encrypted
     ? { ...rest, tokenEnc: encrypted }
-    : token
-      ? { ...rest, token }
-      : storedTokenEnc
-        ? { ...rest, tokenEnc: storedTokenEnc }
-        : { ...rest }
+    : storedTokenEnc
+      ? { ...rest, tokenEnc: storedTokenEnc }
+      : { ...rest }
   writeFileSync(settingsPath(userDataDir), JSON.stringify(stored, null, 2), 'utf8')
 }

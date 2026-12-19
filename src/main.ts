@@ -463,7 +463,9 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(() => {
-    cipher = safeStorage.isEncryptionAvailable() ? {
+    const secureStorage = safeStorage.isEncryptionAvailable()
+      && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+    cipher = secureStorage ? {
       encrypt: plain => {
         try { return safeStorage.encryptString(plain).toString('base64') } catch { return null }
       },
