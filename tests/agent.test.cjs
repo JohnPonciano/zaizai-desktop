@@ -138,3 +138,40 @@ test('snapshot stops before the wantLook capture when its evaluation crosses a p
   await assert.rejects(pending, error => error.status === 409)
   assert.equal(captures, 0)
 })
+
+test('a check still opening Chrome cannot navigate after pause', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  let navigated = false
+  const session = { agent: null, watching: false, checking: false }
+  agent.ensureSession = () => new Promise(resolve => { opened = resolve })
+  agent.runCheck = async () => { navigated = true; return { status: 'ok' } }
+  agent.closeSession = async () => {}
+  const pending = agent.check({ bot_id: 'test', url: 'http://localhost:8899/' })
+  agent.setPaused(true)
+  opened(session)
+  await assert.rejects(pending, error => error.status === 409)
+  assert.equal(navigated, false)
+  assert.equal(session.checking, false)
+})
+
+test('a check stops before goto when pause happens while creating its tab', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  let navigated = false
+  let closed = false
+  const page = {
+    isClosed: () => false, goto: async () => { navigated = true },
+    close: async () => { closed = true },
+  }
+  const session = { context: {
+    newPage: () => new Promise(resolve => { opened = resolve }),
+  } }
+  const pending = agent.runCheck(session, { site: true, url: 'http://localhost/' },
+    10, agent.operationGeneration)
+  agent.setPaused(true)
+  opened(page)
+  await assert.rejects(pending, error => error.status === 409)
+  assert.equal(navigated, false)
+  assert.equal(closed, true)
+})

@@ -658,6 +658,7 @@ export class DesktopAgent {
   }
 
   async check(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const botId = String(params.bot_id || '')
     let check: AppCheckDef | undefined
     if (typeof params.url === 'string' && params.url) {
@@ -678,7 +679,8 @@ export class DesktopAgent {
     session.checking = true
     let result: Dict
     try {
-      result = await this.runCheck(session, check, timeout)
+      this.ensureOperation(generation)
+      result = await this.runCheck(session, check, timeout, generation)
     } catch {
       result = { status: 'error' }
     } finally {
@@ -688,6 +690,7 @@ export class DesktopAgent {
       await this.closeSession(botId)
     }
     result.closed = !this.sessions.has(botId)
+    this.ensureOperation(generation)
     return result
   }
 
@@ -914,26 +917,33 @@ export class DesktopAgent {
 
   // -------------------------------------------------------------------- check
 
-  private async runCheck(session: BotSession, check: AppCheckDef, timeout: number): Promise<Dict> {
+  private async runCheck(
+    session: BotSession, check: AppCheckDef, timeout: number, generation: number,
+  ): Promise<Dict> {
+    this.ensureOperation(generation)
     let page: Page | null = check.site
       ? null
       : (this.pages(session).find(tab => onHost(tab, check.host)) ?? null)
     let temporary: Page | null = null
-    if (!page) {
-      if (session.watching || session.agent) return { status: 'busy' }
-      const current = session.page && !session.page.isClosed() ? session.page : null
-      if (current && (current.url() === '' || current.url() === 'about:blank')) {
-        page = current
-      } else {
-        page = await session.context.newPage()
-        temporary = page
-      }
-      await page.goto(check.url, { waitUntil: 'commit', timeout: timeout * 1000 })
-    }
     try {
-      return await this.readApp(page, check, timeout)
+      if (!page) {
+        if (session.watching || session.agent) return { status: 'busy' }
+        const current = session.page && !session.page.isClosed() ? session.page : null
+        if (current && (current.url() === '' || current.url() === 'about:blank')) {
+          page = current
+        } else {
+          page = await session.context.newPage()
+          temporary = page
+        }
+        this.ensureOperation(generation)
+        await page.goto(check.url, { waitUntil: 'commit', timeout: timeout * 1000 })
+      }
+      const result = await this.readApp(page, check, timeout)
+      this.ensureOperation(generation)
+      return result
     } finally {
-      if (temporary && !temporary.isClosed()) await suppress(() => temporary?.close())
+      const toClose = temporary
+      if (toClose && !toClose.isClosed()) await suppress(() => toClose.close())
     }
   }
 
