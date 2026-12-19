@@ -187,6 +187,9 @@ export class DesktopAgent {
     context.on('page', page => { void this.opened(session, page) })
     context.on('close', () => {
       if (this.sessions.get(botId) === session) this.sessions.delete(botId)
+      // Avisa o rastreador de atividade na hora: sem isto, a barrinha fica
+      // presa num bot cuja janela já fechou (e o Parar não limpa o estado).
+      this.publish(botId, { type: 'state', url: '', tabs: [], agent: null })
     })
     const first = context.pages()[0]
     if (first) await this.attach(session, first)
@@ -198,11 +201,22 @@ export class DesktopAgent {
     const session = this.sessions.get(botId)
     if (!session) return
     await suppress(() => session.context.close())
+    this.publish(botId, { type: 'state', url: '', tabs: [], agent: null })
     this.sessions.delete(botId)
   }
 
   async closeAll(): Promise<void> {
     for (const botId of [...this.sessions.keys()]) await this.closeSession(botId)
+  }
+
+  /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
+  clearAllAgents(): void {
+    for (const session of this.sessions.values()) {
+      if (session.agent) {
+        session.agent = null
+        void this.publishState(session)
+      }
+    }
   }
 
   private pages(session: BotSession): Page[] {

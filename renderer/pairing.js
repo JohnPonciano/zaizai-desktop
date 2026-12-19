@@ -82,6 +82,8 @@ function render(state) {
   }
   if (state.serverMessage) {
     setStatus(state.serverMessage, 'err')
+  } else if (state.paused) {
+    setStatus('Computador pausado — os bots estão usando a nuvem. Retome na bandeja para voltar a usar este PC.')
   } else if (state.paired) {
     setStatus(state.status === 'connected' ? 'Conectado. Os bots já podem usar este computador.' : 'Pareado — conectando…', state.status === 'connected' ? 'ok' : '')
   }

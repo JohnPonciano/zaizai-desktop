@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>ZaiZai trabalhando</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh; display: flex; align-items: center; gap: 10px;
+      padding: 0 14px; background: rgba(23, 23, 28, .94); color: #f4f4f5;
+      font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: .85rem;
+      border: 1px solid #2a2a33; border-radius: 14px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 999px; background: #2dd4bf; animation: pulse 1.2s ease-in-out infinite; flex: none; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+    #text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button {
+      border: 0; border-radius: 999px; padding: 6px 14px; font-size: .8rem; font-weight: 600;
+      cursor: pointer; color: #101012; background: #f4f4f5; flex: none;
+    }
+  </style>
+</head>
+<body>
+  <span class="dot" aria-hidden="true"></span>
+  <span id="text">Zaibot trabalhando…</span>
+  <button id="stop" type="button">Parar</button>
+  <script src="activity.js"></script>
+</body>
+</html>

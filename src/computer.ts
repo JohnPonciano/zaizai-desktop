@@ -10,6 +10,7 @@ export interface ComputerSettings {
   allowShell: boolean
   allowScreen: boolean
   allowClipboardRead: boolean
+  paused: boolean
 }
 
 interface ClipboardLike {
@@ -64,6 +65,7 @@ export class ComputerTools {
       screen: settings.allowScreen,
       clipboardRead: settings.allowClipboardRead,
       workspaceCount: this.roots().length,
+      paused: settings.paused,
     }
   }
 

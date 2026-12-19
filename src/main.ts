@@ -1,6 +1,6 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, screen, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 
 // Atualização só instala pelo clique explícito em "Reiniciar para atualizar" —
@@ -16,6 +16,10 @@ import { DesktopConnection } from './wsClient'
 import type { ConnectionStatus } from './wsClient'
 
 let window: BrowserWindow | null = null
+let quickWindow: BrowserWindow | null = null
+let activityWindow: BrowserWindow | null = null
+const activeBots = new Map<string, string>()
+let activeSignature = ''
 let tray: Tray | null = null
 let settings: Settings = defaultSettings()
 let connection: DesktopConnection | null = null
@@ -124,6 +128,86 @@ function appState(): Dict {
     deviceLogin: deviceLogin?.state() ?? { waiting: false, userCode: '', error: null },
     serverMessage: connection?.lastCloseReason ?? '',
     updateReady,
+    paused: settings.paused,
+  }
+}
+
+function trackActivity(botId: string, message: Dict): void {
+  if (message.type !== 'state') return
+  const agentState = message.agent as { name?: string; stopped?: boolean } | null
+  if (agentState && !agentState.stopped && agentState.name) {
+    activeBots.set(botId, String(agentState.name))
+  } else {
+    activeBots.delete(botId)
+  }
+  const signature = [...activeBots.entries()].map(([id, name]) => `${id}:${name}`).join(',')
+  if (signature !== activeSignature) {
+    activeSignature = signature
+    refreshTray()
+    updateActivityWindow()
+  }
+}
+
+function updateActivityWindow(): void {
+  const names = [...activeBots.values()]
+  if (!names.length) {
+    activityWindow?.hide()
+    return
+  }
+  if (!activityWindow) {
+    activityWindow = new BrowserWindow({
+      width: 340, height: 64, frame: false, transparent: true, alwaysOnTop: true,
+      skipTaskbar: true, resizable: false, show: false,
+      webPreferences: {
+        preload: join(__dirname, 'preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true,
+      },
+    })
+    activityWindow.on('closed', () => { activityWindow = null })
+    // O primeiro update pode chegar antes do listener do renderer existir;
+    // reenvia o estado atual quando a página termina de carregar.
+    activityWindow.webContents.once('did-finish-load', () => {
+      const current = [...activeBots.values()]
+      if (current.length) activityWindow?.webContents.send('activity:update', { names: current })
+    })
+    void activityWindow.loadFile(join(__dirname, '..', 'renderer', 'activity.html'))
+  }
+  const { workArea } = screen.getPrimaryDisplay()
+  activityWindow.setPosition(workArea.x + workArea.width - 356, workArea.y + workArea.height - 80)
+  activityWindow.showInactive()
+  activityWindow.webContents.send('activity:update', { names })
+}
+
+function showNotification(payload: { title: string; body: string; url: string }): void {
+  if (window && window.isVisible() && window.isFocused()) return
+  const notification = new Notification({ title: payload.title || 'ZaiZai', body: payload.body })
+  notification.on('click', () => {
+    window?.show()
+    window?.focus()
+    const path = payload.url.startsWith('/') ? payload.url : '/'
+    if (window) void window.loadURL(settings.serverUrl + path)
+  })
+  notification.show()
+}
+
+function toggleQuickWindow(): void {
+  if (!quickWindow) {
+    quickWindow = new BrowserWindow({
+      width: 480, height: 190, frame: false, alwaysOnTop: true, center: true,
+      skipTaskbar: true, resizable: false, show: false,
+      webPreferences: {
+        preload: join(__dirname, 'preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true,
+      },
+    })
+    quickWindow.on('closed', () => { quickWindow = null })
+    quickWindow.on('blur', () => quickWindow?.hide())
+    void quickWindow.loadFile(join(__dirname, '..', 'renderer', 'quick.html'))
+  }
+  if (quickWindow.isVisible()) quickWindow.hide()
+  else {
+    quickWindow.show()
+    quickWindow.focus()
   }
 }
 
@@ -152,8 +236,10 @@ type Dict = Record<string, unknown>
 function refreshTray(): void {
   if (!tray) return
   const state = appState()
+  const activeNames = [...activeBots.values()]
   const label = state.paired
-    ? `ZaiZai — ${state.status === 'connected' ? 'conectado' : 'desconectado'}`
+    ? `ZaiZai — ${state.paused ? 'pausado' : state.status === 'connected' ? 'conectado' : 'desconectado'}` +
+      (activeNames.length ? ` · ${activeNames[0]} usando o PC` : '')
     : 'ZaiZai — não pareado'
   tray.setToolTip(label)
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -174,6 +260,18 @@ function refreshTray(): void {
         settings = { ...settings, autoStart: item.checked }
         persist()
         applyAutostart()
+      },
+    },
+    {
+      label: 'Pausar computador',
+      type: 'checkbox',
+      checked: settings.paused,
+      click: item => {
+        settings = { ...settings, paused: item.checked }
+        persist()
+        if (item.checked) agent?.clearAllAgents()
+        connection?.restart()
+        refreshTray()
       },
     },
     { label: 'Sair da conta', enabled: Boolean(state.paired), click: () => { void logout() } },
@@ -288,6 +386,50 @@ function registerIpc(): void {
     connection?.restart()
     return appState()
   })
+  ipcMain.handle('quick:send', async (_event, text: unknown) => {
+    const content = String(text || '').trim()
+    if (!content) return { ok: false, error: 'Escreva uma pergunta.' }
+    if (!window) return { ok: false, error: 'Abra o app e entre primeiro.' }
+    const cookies = await window.webContents.session.cookies.get({
+      name: WEB_SESSION_COOKIE, url: settings.serverUrl,
+    })
+    const cookie = cookies.find(item => !item.expirationDate || item.expirationDate * 1000 > Date.now())
+    if (!cookie) {
+      window.show()
+      window.focus()
+      void loadWebWithSession()
+      quickWindow?.hide()
+      return { ok: false, error: 'Entre no ZaiZai primeiro.' }
+    }
+    try {
+      const response = await fetch(`${settings.serverUrl}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Dot-Request': '1',
+          Cookie: `${WEB_SESSION_COOKIE}=${cookie.value}`,
+        },
+        body: JSON.stringify({ content: content.slice(0, 2000) }),
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as Dict
+        return { ok: false, error: String(body.detail || 'Não consegui enviar.') }
+      }
+      quickWindow?.hide()
+      window.show()
+      window.focus()
+      loadWeb()
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'Sem conexão com o servidor.' }
+    }
+  })
+  ipcMain.handle('quick:close', () => quickWindow?.hide())
+  ipcMain.handle('activity:stop', async () => {
+    const [botId] = [...activeBots.keys()]
+    if (botId && agent) await agent.agentControl({ bot_id: botId, command: 'stop' }).catch(() => undefined)
+    return { ok: true }
+  })
 }
 
 function appMenu(): Menu {
@@ -333,7 +475,10 @@ if (!app.requestSingleInstanceLock()) {
     persist() // migra token puro legado para cifrado na primeira abertura
     agent = new DesktopAgent(
       join(app.getPath('userData'), 'browser-profiles'),
-      (botId, message) => connection?.publish(botId, message))
+      (botId, message) => {
+        trackActivity(botId, message)
+        connection?.publish(botId, message)
+      })
     const computer = new ComputerTools(
       () => settings,
       { clipboard, shell, desktopCapturer })
@@ -345,7 +490,8 @@ if (!app.requestSingleInstanceLock()) {
       next => {
         status = next
         refreshTray()
-      })
+      },
+      payload => showNotification(payload))
     deviceLogin = new DeviceLogin(
       () => settings.serverUrl,
       (deviceCode, deviceUserCode) => {
@@ -373,6 +519,9 @@ if (!app.requestSingleInstanceLock()) {
     autoUpdater.on('error', () => undefined)
     createWindow()
     createTray()
+    try {
+      globalShortcut.register('CommandOrControl+Shift+Space', toggleQuickWindow)
+    } catch { /* atalho ocupado por outro app */ }
     applyAutostart()
     checkForUpdates()
     setInterval(checkForUpdates, 6 * 60 * 60 * 1000)
@@ -382,6 +531,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     quitting = true
+    globalShortcut.unregisterAll()
     deviceLogin?.cancel()
     connection?.stop()
     if (agent) void agent.closeAll()

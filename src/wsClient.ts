@@ -30,6 +30,7 @@ export class DesktopConnection {
     private readonly computer: ComputerTools,
     private readonly version: string,
     private readonly onStatus: (status: ConnectionStatus) => void,
+    private readonly onNotify?: (payload: { title: string; body: string; url: string }) => void,
   ) {}
 
   start(): void {
@@ -117,6 +118,12 @@ export class DesktopConnection {
   }
 
   private async dispatch(method: string, params: Dict): Promise<unknown> {
+    // Pausado bloqueia o trabalho, mas a limpeza do ciclo de vida continua
+    // passando (encerrar/parar uma corrida não pode ficar preso no estado).
+    const pausedAllowed = ['computer_info', 'profile_status', 'agent_finish', 'agent_control', 'agent_status']
+    if (this.getSettings().paused && !pausedAllowed.includes(method)) {
+      throw new RpcError('Computador pausado pela pessoa. Os bots estão usando a nuvem.', 503)
+    }
     const agent = this.agent
     switch (method) {
       case 'profile_status': return agent.profileStatus(params)
@@ -188,7 +195,17 @@ export class DesktopConnection {
       return
     }
     if (kind === 'watch') {
-      void this.agent.watch(String(packet.bot_id || ''), packet.on === true)
+      if (!this.getSettings().paused) {
+        void this.agent.watch(String(packet.bot_id || ''), packet.on === true)
+      }
+      return
+    }
+    if (kind === 'notify') {
+      this.onNotify?.({
+        title: String(packet.title || 'ZaiZai'),
+        body: String(packet.body || ''),
+        url: String(packet.url || '/'),
+      })
     }
   }
 }

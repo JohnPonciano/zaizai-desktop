@@ -68,6 +68,13 @@ bots (worker) ──browser.py───────────────┘ (
   IP privado continua bloqueado. Cada bot pode ter o uso do computador
   desligado nas configurações dele.
 
+Experiência de app: notificações nativas quando um cartão de aprovação aparece
+ou uma rotina/tarefa termina (sem duplicar quando a janela está em foco; clicou,
+abre a conversa); atalho global `Ctrl+Shift+Espaço` abre a pergunta rápida para
+o ZaiZai; bandeja mostra conectado/pausado/desconectado e quem está usando o PC,
+com **Pausar computador** (os bots voltam para a nuvem) e uma barrinha discreta
+“<bot> está usando este computador” com botão Parar enquanto um agente trabalha.
+
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores
 sem assinatura (SmartScreen avisa na primeira abertura). Sem `libsecret`/
