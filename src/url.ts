@@ -45,6 +45,8 @@ export function isInternalUrl(raw: string): boolean {
 function isLocalHost(hostname: string): boolean {
   const host = bareHost(hostname)
   if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true
+  // Nome de um rótulo só ("web", "clinic-server") é DNS interno/LAN nesta máquina.
+  if (host && !host.includes('.') && !host.includes(':')) return true
   return isIP(host) ? isPrivateIp(host) : false
 }
 
