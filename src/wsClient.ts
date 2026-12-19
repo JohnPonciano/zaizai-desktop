@@ -39,6 +39,7 @@ export class DesktopConnection {
 
   stop(): void {
     this.stopped = true
+    this.lastCloseReason = ''
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.pingTimer) clearInterval(this.pingTimer)
     this.reconnectTimer = null
@@ -85,6 +86,7 @@ export class DesktopConnection {
     this.ws = ws
     ws.on('open', () => {
       this.attempts = 0
+      this.lastCloseReason = ''
       this.setStatus('connected')
       ws.send(JSON.stringify({ kind: 'capabilities', capabilities: this.computer.capabilities() }))
       if (this.pingTimer) clearInterval(this.pingTimer)
