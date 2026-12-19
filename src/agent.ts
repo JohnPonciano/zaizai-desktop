@@ -232,6 +232,14 @@ export class DesktopAgent {
     }
   }
 
+  get operationGeneration(): number { return this.pauseGeneration }
+
+  ensureOperation(generation: number): void {
+    if (this.paused || generation !== this.pauseGeneration) {
+      throw new RpcError('O computador foi pausado. A operação foi interrompida.', 409)
+    }
+  }
+
   private pages(session: BotSession): Page[] {
     return session.context.pages().filter(page => !page.isClosed())
   }
@@ -567,13 +575,19 @@ export class DesktopAgent {
   }
 
   async agentSnapshot(params: Dict): Promise<Dict> {
-    return this.snapshot(this.runningAgent(String(params.bot_id || '')))
+    const generation = this.pauseGeneration
+    const result = await this.snapshot(this.runningAgent(String(params.bot_id || '')))
+    this.ensureOperation(generation)
+    return result
   }
 
   async snapshotPage(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.sessions.get(String(params.bot_id || ''))
     if (!session) throw new RpcError('O navegador do bot está fechado.', 404)
-    return this.snapshot(session)
+    const result = await this.snapshot(session)
+    this.ensureOperation(generation)
+    return result
   }
 
   async agentScreenshot(params: Dict): Promise<Dict> {
@@ -621,10 +635,12 @@ export class DesktopAgent {
 
   /** Abre um sistema cadastrado do bot (intranet inclusa), visível para a pessoa logar. */
   async openSystem(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const botId = String(params.bot_id || '')
     const url = normalizeUrl(String(params.url || ''), { allowPrivate: true })
     if (!url) throw new RpcError('Endereço não permitido.', 400)
     const session = await this.ensureSession(botId)
+    this.ensureOperation(generation)
     if (session.checking) {
       throw new RpcError('O navegador está sendo conferido. Aguarde antes de abrir o sistema.', 409)
     }
@@ -635,6 +651,7 @@ export class DesktopAgent {
     const page = session.page && !session.page.isClosed()
       ? session.page
       : await session.context.newPage()
+    this.ensureOperation(generation)
     await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
     await this.publishState(session)
     return { ok: true, url: page.url() }

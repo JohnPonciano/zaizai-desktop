@@ -124,6 +124,13 @@ export class DesktopConnection {
     if (this.getSettings().paused && !pausedAllowed.includes(method)) {
       throw new RpcError('Computador pausado pela pessoa. Os bots estão usando a nuvem.', 503)
     }
+    const generation = this.agent.operationGeneration
+    const result = await this.dispatchAvailable(method, params)
+    if (!pausedAllowed.includes(method)) this.agent.ensureOperation(generation)
+    return result
+  }
+
+  private async dispatchAvailable(method: string, params: Dict): Promise<unknown> {
     const agent = this.agent
     switch (method) {
       case 'profile_status': return agent.profileStatus(params)

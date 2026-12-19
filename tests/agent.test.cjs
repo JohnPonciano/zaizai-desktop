@@ -105,3 +105,16 @@ test('an in-flight screenshot is never returned after pause', async () => {
   captured(Buffer.from('private-image'))
   await assert.rejects(pending, error => error.status === 409)
 })
+
+test('RPC dispatch discards all pending work results after pause and resume', async () => {
+  const { DesktopConnection } = require('../dist/wsClient.js')
+  const agent = new DesktopAgent('unused', () => {})
+  let completed
+  agent.snapshotPage = () => new Promise(resolve => { completed = resolve })
+  const connection = new DesktopConnection(() => ({ paused: false }), agent, {}, '0.2.0', () => {})
+  const pending = connection.dispatch('snapshot', { bot_id: 'test' })
+  agent.setPaused(true)
+  agent.setPaused(false)
+  completed({ text: 'private' })
+  await assert.rejects(pending, error => error.status === 409)
+})
