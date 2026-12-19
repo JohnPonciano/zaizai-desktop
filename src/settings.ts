@@ -5,9 +5,9 @@ export interface Settings {
   serverUrl: string
   token: string
   /**
-   * tokenEnc lido do disco que não pôde ser descriptografado (keychain fora do
-   * ar, cifra indisponível). Fica guardado só para o próximo save regravá-lo
-   * intacto em vez de apagar o pareamento. Logout limpa explicitamente ('').
+   * tokenEnc lido do disco, preservado mesmo após descriptografar: uma falha
+   * transitória ao recifrar não pode apagar o pareamento. Um token novo limpa
+   * este campo; logout também limpa explicitamente ('').
    */
   storedTokenEnc?: string
   /** Login por código em andamento (para retomar a espera após reabrir o app). */
@@ -56,9 +56,9 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
     let token = ''
     let storedTokenEnc: string | undefined
     if (typeof parsed.tokenEnc === 'string' && parsed.tokenEnc) {
+      storedTokenEnc = parsed.tokenEnc
       const decrypted = cipher ? cipher.decrypt(parsed.tokenEnc) : null
       if (decrypted) token = decrypted
-      else storedTokenEnc = parsed.tokenEnc
     }
     if (!token && typeof parsed.token === 'string') token = parsed.token.trim()
     return {
