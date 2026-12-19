@@ -37,3 +37,22 @@ test('unsubscribe never opens a browser, including while paused', async () => {
   agent.setPaused(true)
   await agent.watch('missing', false)
 })
+
+test('pause also stops a screencast whose start was still pending', async () => {
+  const commands = []
+  let started
+  const start = new Promise(resolve => { started = resolve })
+  const agent = new DesktopAgent('unused', () => {})
+  const cdp = { send: async method => {
+    commands.push(method)
+    if (method === 'Page.startScreencast') await start
+  } }
+  const session = { botId: 'test', cdp, casting: false, watching: true, agent: null }
+  agent.sessions.set('test', session)
+  const pending = agent.cast(session, true)
+  agent.setPaused(true)
+  started()
+  await pending
+  assert.equal(session.casting, false)
+  assert.ok(commands.includes('Page.stopScreencast'))
+})

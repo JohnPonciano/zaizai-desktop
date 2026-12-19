@@ -328,15 +328,22 @@ export class DesktopAgent {
 
   private async cast(session: BotSession, on: boolean): Promise<void> {
     if (!session.cdp || session.casting === on) return
+    if (on && (this.paused || !session.watching)) return
+    const cdp = session.cdp
     await suppress(async () => {
       if (on) {
-        await session.cdp?.send('Page.startScreencast', {
+        await cdp.send('Page.startScreencast', {
           format: 'jpeg', quality: 62, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height,
         })
+        if (this.paused || !session.watching || session.cdp !== cdp) {
+          await cdp.send('Page.stopScreencast')
+          if (session.cdp === cdp) session.casting = false
+          return
+        }
       } else {
-        await session.cdp?.send('Page.stopScreencast')
+        await cdp.send('Page.stopScreencast')
       }
-      session.casting = on
+      if (session.cdp === cdp) session.casting = on
     })
   }
 
