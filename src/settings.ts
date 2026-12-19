@@ -5,9 +5,9 @@ export interface Settings {
   serverUrl: string
   token: string
   /**
-   * tokenEnc lido do disco que não pôde ser descriptografado (keychain fora do
-   * ar, cifra indisponível). Fica guardado só para o próximo save regravá-lo
-   * intacto em vez de apagar o pareamento. Logout limpa explicitamente ('').
+   * tokenEnc lido do disco, preservado mesmo após descriptografar: uma falha
+   * transitória ao recifrar não pode apagar o pareamento. Um token novo limpa
+   * este campo; logout também limpa explicitamente ('').
    */
   storedTokenEnc?: string
   /** Login por código em andamento (para retomar a espera após reabrir o app). */
@@ -20,6 +20,8 @@ export interface Settings {
   allowClipboardRead: boolean
   /** Abrir com o sistema (minimizado na bandeja). Ligado por padrão. */
   autoStart: boolean
+  /** Pausado pela pessoa: os bots voltam para a nuvem até retomar. */
+  paused: boolean
 }
 
 /** Cifragem do token no disco (DPAPI/libsecret via safeStorage do Electron). */
@@ -34,7 +36,7 @@ export function defaultSettings(): Settings {
   return {
     serverUrl: DEFAULT_SERVER_URL, token: '', deviceCode: '', deviceUserCode: '',
     workspaces: [], allowShell: false, allowScreen: false, allowClipboardRead: false,
-    autoStart: true,
+    autoStart: true, paused: false,
   }
 }
 
@@ -54,9 +56,9 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
     let token = ''
     let storedTokenEnc: string | undefined
     if (typeof parsed.tokenEnc === 'string' && parsed.tokenEnc) {
+      storedTokenEnc = parsed.tokenEnc
       const decrypted = cipher ? cipher.decrypt(parsed.tokenEnc) : null
       if (decrypted) token = decrypted
-      else storedTokenEnc = parsed.tokenEnc
     }
     if (!token && typeof parsed.token === 'string') token = parsed.token.trim()
     return {
@@ -74,6 +76,7 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
       allowScreen: parsed.allowScreen === true,
       allowClipboardRead: parsed.allowClipboardRead === true,
       autoStart: parsed.autoStart !== false,
+      paused: parsed.paused === true,
     }
   } catch {
     return fallback
@@ -86,15 +89,16 @@ export function saveSettings(
   mkdirSync(userDataDir, { recursive: true })
   const { token, storedTokenEnc, ...rest } = settings
   const encrypted = token && cipher ? cipher.encrypt(token) : null
-  // Com cifra disponível, o token puro nunca volta ao disco. Sem token novo,
+  // O token puro nunca volta ao disco, mesmo sem keychain. Sem token novo,
   // o tokenEnc preservado (que não deu para descriptografar) volta intacto —
   // só sai com limpeza explícita (storedTokenEnc '').
   const stored = encrypted
     ? { ...rest, tokenEnc: encrypted }
-    : token
-      ? { ...rest, token }
-      : storedTokenEnc
-        ? { ...rest, tokenEnc: storedTokenEnc }
-        : { ...rest }
+    : storedTokenEnc
+      ? { ...rest, tokenEnc: storedTokenEnc }
+      : { ...rest }
   writeFileSync(settingsPath(userDataDir), JSON.stringify(stored, null, 2), 'utf8')
+  // O pareamento novo ainda não passou por loadSettings: guarde também a
+  // cifra que acabou de ser escrita para proteger os próximos saves.
+  if (encrypted) settings.storedTokenEnc = encrypted
 }

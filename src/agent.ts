@@ -26,6 +26,7 @@ export interface AgentState {
 
 type Publish = (botId: string, message: Record<string, unknown>) => void
 type Dict = Record<string, unknown>
+type MouseButton = 'left' | 'right' | 'middle'
 
 const VIEWPORT = { width: 1280, height: 800 }
 const MAX_SESSIONS = 6
@@ -112,6 +113,11 @@ async function withTimeout<T>(action: Promise<T>, ms: number): Promise<T | undef
 export class DesktopAgent {
   private sessions = new Map<string, BotSession>()
   private opening: Promise<void> = Promise.resolve()
+  private paused = false
+  private pauseGeneration = 0
+  private watchRequests = new Map<string, object>()
+  private pressedButtons = new Map<Page, Set<MouseButton>>()
+  private inputCleanup: Promise<void> = Promise.resolve()
   private readonly publish: Publish
   private readonly profilesRoot: string
 
@@ -187,6 +193,9 @@ export class DesktopAgent {
     context.on('page', page => { void this.opened(session, page) })
     context.on('close', () => {
       if (this.sessions.get(botId) === session) this.sessions.delete(botId)
+      // Avisa o rastreador de atividade na hora: sem isto, a barrinha fica
+      // presa num bot cuja janela já fechou (e o Parar não limpa o estado).
+      this.publish(botId, { type: 'state', url: '', tabs: [], agent: null })
     })
     const first = context.pages()[0]
     if (first) await this.attach(session, first)
@@ -198,11 +207,47 @@ export class DesktopAgent {
     const session = this.sessions.get(botId)
     if (!session) return
     await suppress(() => session.context.close())
+    this.publish(botId, { type: 'state', url: '', tabs: [], agent: null })
     this.sessions.delete(botId)
   }
 
   async closeAll(): Promise<void> {
     for (const botId of [...this.sessions.keys()]) await this.closeSession(botId)
+  }
+
+  /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
+  clearAllAgents(): void {
+    this.watchRequests.clear()
+    void this.releaseButtons([...this.pressedButtons.keys()])
+    for (const session of this.sessions.values()) {
+      session.watching = false
+      session.lastFrame = null
+      void this.cast(session, false)
+      if (session.agent) {
+        session.agent = null
+        void this.publishState(session)
+      }
+    }
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused
+    if (paused) {
+      this.pauseGeneration += 1
+      this.clearAllAgents()
+    }
+  }
+
+  get operationGeneration(): number { return this.pauseGeneration }
+
+  private operationValid(generation: number): boolean {
+    return !this.paused && generation === this.pauseGeneration
+  }
+
+  ensureOperation(generation: number): void {
+    if (!this.operationValid(generation)) {
+      throw new RpcError('O computador foi pausado. A operação foi interrompida.', 409)
+    }
   }
 
   private pages(session: BotSession): Page[] {
@@ -298,26 +343,47 @@ export class DesktopAgent {
 
   private async frame(session: BotSession, cdp: CDPSession, params: { sessionId: number; data: string }): Promise<void> {
     await suppress(() => cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }))
-    if (session.cdp !== cdp) return
+    if (session.cdp !== cdp || this.paused || !session.watching) return
     session.lastFrame = { type: 'frame', data: params.data }
     this.publish(session.botId, session.lastFrame)
   }
 
   private async cast(session: BotSession, on: boolean): Promise<void> {
     if (!session.cdp || session.casting === on) return
+    if (on && (this.paused || !session.watching)) return
+    const cdp = session.cdp
     await suppress(async () => {
       if (on) {
-        await session.cdp?.send('Page.startScreencast', {
+        await cdp.send('Page.startScreencast', {
           format: 'jpeg', quality: 62, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height,
         })
+        if (this.paused || !session.watching || session.cdp !== cdp) {
+          await cdp.send('Page.stopScreencast')
+          if (session.cdp === cdp) session.casting = false
+          return
+        }
       } else {
-        await session.cdp?.send('Page.stopScreencast')
+        await cdp.send('Page.stopScreencast')
       }
-      session.casting = on
+      if (session.cdp === cdp) session.casting = on
     })
   }
 
   async watch(botId: string, on: boolean): Promise<void> {
+    if (!on) {
+      this.watchRequests.delete(botId)
+      const existing = this.sessions.get(botId)
+      if (existing) {
+        existing.watching = false
+        existing.lastFrame = null
+        await this.cast(existing, false)
+      }
+      return
+    }
+    if (this.paused) return
+    const request = {}
+    const generation = this.pauseGeneration
+    this.watchRequests.set(botId, request)
     let session: BotSession
     try {
       session = await this.ensureSession(botId)
@@ -325,6 +391,8 @@ export class DesktopAgent {
       this.publish(botId, { type: 'error', message: 'O navegador não abriu.' })
       return
     }
+    if (this.paused || generation !== this.pauseGeneration
+      || this.watchRequests.get(botId) !== request) return
     session.watching = on
     if (on) {
       await this.cast(session, true)
@@ -354,8 +422,12 @@ export class DesktopAgent {
   }
 
   async handleEvent(botId: string, event: Dict): Promise<void> {
+    const generation = this.pauseGeneration
+    if (!this.operationValid(generation)) return
     const session = await this.ensureSession(botId).catch(() => null)
-    if (!session) return
+    if (!session || !this.operationValid(generation)) return
+    await this.inputCleanup
+    if (!this.operationValid(generation)) return
     const kind = String(event.type || '')
     if (kind === 'agent_pause' || kind === 'agent_resume' || kind === 'agent_stop') {
       await this.control(session, kind.slice('agent_'.length))
@@ -363,7 +435,7 @@ export class DesktopAgent {
     }
     if (this.agentDriving(session)) return
     if (kind === 'new_tab') {
-      await this.newTab(session, event.url)
+      await this.newTab(session, event.url, generation)
       return
     }
     if (kind === 'switch_tab') {
@@ -375,6 +447,7 @@ export class DesktopAgent {
       const target = this.findPage(session, event.id)
       if (target) {
         if (this.pages(session).length === 1) await session.context.newPage()
+        if (!this.operationValid(generation)) return
         await suppress(() => target.close())
       }
       return
@@ -382,6 +455,7 @@ export class DesktopAgent {
     const page = session.page
     if (!page || page.isClosed()) return
     if (kind === 'mouse' || kind === 'wheel') await this.ensureCursor(page)
+    if (!this.operationValid(generation)) return
     const x = clamp(event.x, 0, VIEWPORT.width)
     const y = clamp(event.y, 0, VIEWPORT.height)
     try {
@@ -389,10 +463,12 @@ export class DesktopAgent {
         const button = ['left', 'right', 'middle'].includes(String(event.button)) ? String(event.button) : 'left'
         const clicks = Math.trunc(clamp(event.clicks ?? 1, 1, 3))
         await page.mouse.move(x, y)
-        if (event.action === 'down') await page.mouse.down({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
-        else if (event.action === 'up') await page.mouse.up({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
+        if (!this.operationValid(generation)) return
+        if (event.action === 'down') await this.mouseDown(page, button as MouseButton, clicks)
+        else if (event.action === 'up') await this.mouseUp(page, button as MouseButton, clicks)
       } else if (kind === 'wheel') {
         await page.mouse.move(x, y)
+        if (!this.operationValid(generation)) return
         await page.mouse.wheel(clamp(event.dx, -3000, 3000), clamp(event.dy, -3000, 3000))
       } else if (kind === 'text' && typeof event.text === 'string') {
         await page.keyboard.insertText(event.text.slice(0, 4000))
@@ -418,7 +494,7 @@ export class DesktopAgent {
     }
   }
 
-  private async newTab(session: BotSession, rawUrl: unknown): Promise<void> {
+  private async newTab(session: BotSession, rawUrl: unknown, generation: number): Promise<void> {
     if (this.pages(session).length >= MAX_TABS) {
       this.publish(session.botId, { type: 'error', message: `Limite de ${MAX_TABS} abas abertas.` })
       return
@@ -430,17 +506,57 @@ export class DesktopAgent {
       return
     }
     const page = await session.context.newPage()
+    if (!this.operationValid(generation)) {
+      await suppress(() => page.close())
+      return
+    }
     if (url) await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+  }
+
+  private async mouseDown(page: Page, button: MouseButton = 'left', clickCount = 1): Promise<void> {
+    const buttons = this.pressedButtons.get(page) ?? new Set<MouseButton>()
+    buttons.add(button)
+    this.pressedButtons.set(page, buttons)
+    await page.mouse.down({ button, clickCount })
+  }
+
+  private releaseButtons(pages: Iterable<Page>): Promise<void> {
+    const releases: Promise<unknown>[] = [this.inputCleanup]
+    for (const page of pages) {
+      const buttons = this.pressedButtons.get(page)
+      this.pressedButtons.delete(page)
+      for (const button of buttons ?? []) {
+        releases.push(suppress(() => page.mouse.up({ button })))
+      }
+    }
+    this.inputCleanup = Promise.all(releases).then(() => undefined)
+    return this.inputCleanup
+  }
+
+  private async mouseUp(page: Page, button: MouseButton = 'left', clickCount = 1): Promise<void> {
+    try {
+      await page.mouse.up({ button, clickCount })
+    } finally {
+      const buttons = this.pressedButtons.get(page)
+      buttons?.delete(button)
+      if (!buttons?.size) this.pressedButtons.delete(page)
+    }
   }
 
   // ------------------------------------------------------------------- agente
 
   private async control(session: BotSession, command: unknown): Promise<void> {
     if (!session.agent) return
+    if (command === 'resume') {
+      const agent = session.agent
+      await this.inputCleanup
+      if (session.agent !== agent) return
+    }
     if (command === 'pause') session.agent = { ...session.agent, paused: true, step: 'Você está no controle' }
     else if (command === 'resume') session.agent = { ...session.agent, paused: false, step: 'Voltando ao trabalho…' }
     else if (command === 'stop') session.agent = { ...session.agent, stopped: true, paused: false, step: 'Parando…' }
     else return
+    if (command !== 'resume' && session.page) await this.releaseButtons([session.page])
     await this.publishState(session)
   }
 
@@ -448,6 +564,13 @@ export class DesktopAgent {
     const session = this.sessions.get(botId)
     if (!session || !session.agent) throw new RpcError('O bot não está usando o navegador.', 404)
     return session
+  }
+
+  private assertAgentCurrent(session: BotSession, generation: number, agent: AgentState | null): void {
+    if (this.paused || generation !== this.pauseGeneration || !agent
+      || session.agent !== agent || agent.paused || agent.stopped) {
+      throw new RpcError('A navegação foi pausada ou interrompida.', 409)
+    }
   }
 
   // ---------------------------------------------------------------------- RPC
@@ -472,8 +595,14 @@ export class DesktopAgent {
   }
 
   async agentStart(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
+    if (this.paused) throw new RpcError('O computador está pausado.', 409)
     const botId = String(params.bot_id || '')
     const session = await this.ensureSession(botId)
+    await this.inputCleanup
+    if (this.paused || generation !== this.pauseGeneration) {
+      throw new RpcError('O computador foi pausado antes de iniciar a navegação.', 409)
+    }
     if (session.agent) throw new RpcError('O bot já está usando o navegador.', 409)
     session.agent = {
       name: String(params.name || 'Bot').slice(0, 48),
@@ -504,23 +633,33 @@ export class DesktopAgent {
     const session = this.sessions.get(String(params.bot_id || ''))
     if (session?.agent) {
       session.agent = null
+      if (session.page) await this.releaseButtons([session.page])
       await this.publishState(session)
     }
     return {}
   }
 
   async agentSnapshot(params: Dict): Promise<Dict> {
-    return this.snapshot(this.runningAgent(String(params.bot_id || '')))
+    const generation = this.pauseGeneration
+    const result = await this.snapshot(this.runningAgent(String(params.bot_id || '')))
+    this.ensureOperation(generation)
+    return result
   }
 
   async snapshotPage(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.sessions.get(String(params.bot_id || ''))
     if (!session) throw new RpcError('O navegador do bot está fechado.', 404)
-    return this.snapshot(session)
+    const result = await this.snapshot(session)
+    this.ensureOperation(generation)
+    return result
   }
 
   async agentScreenshot(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.runningAgent(String(params.bot_id || ''))
+    const agent = session.agent
+    this.assertAgentCurrent(session, generation, agent)
     const page = session.page
     if (!page || page.isClosed() || !page.url().startsWith('http')) {
       throw new RpcError('Não há uma página aberta para capturar.', 409)
@@ -532,14 +671,13 @@ export class DesktopAgent {
       const root = document.scrollingElement || document.documentElement
       return Math.max(innerWidth, root.scrollWidth) * Math.max(innerHeight, root.scrollHeight)
     }`)) ?? 0
+    this.assertAgentCurrent(session, generation, agent)
     if (pixels > CAPTURE_MAX_PIXELS) {
       throw new RpcError('A página é grande demais para uma captura inteira.', 413)
     }
     const image = await page.screenshot({ fullPage: true, scale: 'css', animations: 'disabled', timeout: 12_000 })
       .catch(() => { throw new RpcError('Não consegui capturar a página inteira.', 502) })
-    if (session.agent?.paused || session.agent?.stopped) {
-      throw new RpcError('A navegação foi pausada ou interrompida.', 409)
-    }
+    this.assertAgentCurrent(session, generation, agent)
     if (image.length > CAPTURE_MAX_BYTES) {
       throw new RpcError('A captura da página inteira excedeu 10 MB.', 413)
     }
@@ -547,22 +685,28 @@ export class DesktopAgent {
   }
 
   async agentAct(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const session = this.runningAgent(String(params.bot_id || ''))
     const agent = session.agent!
     if (agent.stopped) return { ok: false, stopped: true }
     if (agent.paused) return { ok: false, paused: true }
     session.agent = { ...agent, step: String(params.label || '').slice(0, 160) || 'Trabalhando…' }
+    const active = session.agent
     await this.publishState(session)
-    const error = await this.act(session, params)
+    await this.inputCleanup
+    this.assertAgentCurrent(session, generation, active)
+    const error = await this.act(session, params, generation, active)
     return { ok: error === null, error }
   }
 
   /** Abre um sistema cadastrado do bot (intranet inclusa), visível para a pessoa logar. */
   async openSystem(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const botId = String(params.bot_id || '')
     const url = normalizeUrl(String(params.url || ''), { allowPrivate: true })
     if (!url) throw new RpcError('Endereço não permitido.', 400)
     const session = await this.ensureSession(botId)
+    this.ensureOperation(generation)
     if (session.checking) {
       throw new RpcError('O navegador está sendo conferido. Aguarde antes de abrir o sistema.', 409)
     }
@@ -573,12 +717,14 @@ export class DesktopAgent {
     const page = session.page && !session.page.isClosed()
       ? session.page
       : await session.context.newPage()
+    this.ensureOperation(generation)
     await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
     await this.publishState(session)
     return { ok: true, url: page.url() }
   }
 
   async check(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
     const botId = String(params.bot_id || '')
     let check: AppCheckDef | undefined
     if (typeof params.url === 'string' && params.url) {
@@ -599,7 +745,8 @@ export class DesktopAgent {
     session.checking = true
     let result: Dict
     try {
-      result = await this.runCheck(session, check, timeout)
+      this.ensureOperation(generation)
+      result = await this.runCheck(session, check, timeout, generation)
     } catch {
       result = { status: 'error' }
     } finally {
@@ -609,6 +756,7 @@ export class DesktopAgent {
       await this.closeSession(botId)
     }
     result.closed = !this.sessions.has(botId)
+    this.ensureOperation(generation)
     return result
   }
 
@@ -643,28 +791,37 @@ export class DesktopAgent {
   }
 
   private async snapshot(session: BotSession): Promise<Dict> {
+    const generation = this.pauseGeneration
+    this.ensureOperation(generation)
     const page = session.page
     if (!page || page.isClosed()) return { url: '', title: '', text: '', elements: [] }
     await this.settle(page)
+    this.ensureOperation(generation)
     const state = await this.appState(page)
+    this.ensureOperation(generation)
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await this.evalJs<Dict>(page, SNAPSHOT_JS)
+      this.ensureOperation(generation)
       if (result && typeof result === 'object') {
         if (state) result.app_state = state
         session.lastElements = Array.isArray(result.elements) ? result.elements as Dict[] : []
         if (session.wantLook) {
           session.wantLook = false
           const shot = await suppress(() => page.screenshot({ type: 'jpeg', quality: 55, timeout: 10_000 }))
+          this.ensureOperation(generation)
           if (shot) result.screenshot = shot.toString('base64')
         }
         return result
       }
       await sleep(1000)
+      this.ensureOperation(generation)
     }
     return { url: page.url(), title: '', text: '', elements: [] }
   }
 
-  private async humanMove(session: BotSession, page: Page, x: number, y: number): Promise<void> {
+  private async humanMove(
+    session: BotSession, page: Page, x: number, y: number, ensureActive: () => void,
+  ): Promise<void> {
     const { x: sx, y: sy } = session.mouse
     const dist = Math.max(Math.abs(x - sx), Math.abs(y - sy))
     const steps = Math.max(6, Math.min(24, Math.trunc(dist / 40)))
@@ -673,6 +830,7 @@ export class DesktopAgent {
     const norm = Math.max(1, Math.hypot(px, py))
     const bend = between(-0.12, 0.12) * dist
     for (let i = 1; i <= steps; i++) {
+      ensureActive()
       const t = i / steps
       const arc = Math.sin(Math.PI * t) * bend
       const jitter = i < steps ? between(-1.5, 1.5) : 0
@@ -681,6 +839,7 @@ export class DesktopAgent {
         sy + (y - sy) * t * t + (py / norm) * arc + jitter)
       await sleep(between(8, 22))
     }
+    ensureActive()
     await page.mouse.move(x, y)
     session.mouse = { x, y }
     await sleep(between(90, 220))
@@ -725,15 +884,21 @@ export class DesktopAgent {
     }
   }
 
-  private async act(session: BotSession, step: Dict): Promise<string | null> {
+  private async act(
+    session: BotSession, step: Dict, generation = this.pauseGeneration, agent = session.agent,
+  ): Promise<string | null> {
+    const ensureActive = () => this.assertAgentCurrent(session, generation, agent)
+    ensureActive()
     const page = session.page
     if (!page || page.isClosed()) return 'Nenhuma aba aberta.'
     await this.ensureCursor(page)
+    ensureActive()
     const kind = String(step.do || '')
     try {
       if (kind === 'navigate') {
         const url = normalizeUrl(String(step.url || ''), { allowPrivate: true })
         if (!url) return 'Endereço não permitido.'
+        ensureActive()
         await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
       } else if (kind === 'click') {
         const index = Math.trunc(clamp(step.index, 1, 500))
@@ -742,19 +907,23 @@ export class DesktopAgent {
         const box = await this.visibleBox(target)
         if (!box) return 'O elemento não está visível.'
         const before = await this.fingerprint(page)
-        await this.humanMove(session, page, box.x + box.width / 2 + between(-2, 2), box.y + box.height / 2 + between(-2, 2))
-        await page.mouse.down()
+        await this.humanMove(session, page, box.x + box.width / 2 + between(-2, 2), box.y + box.height / 2 + between(-2, 2), ensureActive)
+        ensureActive()
+        await this.mouseDown(page)
         await sleep(between(50, 120))
-        await page.mouse.up()
+        ensureActive()
+        await this.mouseUp(page)
         await this.waitTextChange(page, before)
       } else if (kind === 'click_xy') {
         const x = clamp(step.x, 0, 1) * VIEWPORT.width
         const y = clamp(step.y, 0, 1) * VIEWPORT.height
         const before = await this.fingerprint(page)
-        await this.humanMove(session, page, x, y)
-        await page.mouse.down()
+        await this.humanMove(session, page, x, y, ensureActive)
+        ensureActive()
+        await this.mouseDown(page)
         await sleep(between(50, 120))
-        await page.mouse.up()
+        ensureActive()
+        await this.mouseUp(page)
         await this.waitTextChange(page, before)
       } else if (kind === 'look') {
         session.wantLook = true
@@ -764,30 +933,40 @@ export class DesktopAgent {
         if (!target) return 'Não encontrei o campo na tela.'
         const box = await this.visibleBox(target)
         if (box) {
-          await this.humanMove(session, page, box.x + box.width / 2, box.y + box.height / 2)
-          await page.mouse.down()
+          await this.humanMove(session, page, box.x + box.width / 2, box.y + box.height / 2, ensureActive)
+          ensureActive()
+          await this.mouseDown(page)
           await sleep(between(40, 90))
-          await page.mouse.up()
+          ensureActive()
+          await this.mouseUp(page)
         }
         const text = String(step.text || '').slice(0, 4000)
+        ensureActive()
         if (text.length > 300) await page.keyboard.insertText(text)
-        else await page.keyboard.type(text, { delay: between(45, 95) })
+        else for (const character of text) {
+          ensureActive()
+          await page.keyboard.type(character, { delay: between(45, 95) })
+        }
         if (step.submit) {
           await sleep(between(200, 400))
+          ensureActive()
           await page.keyboard.press('Enter')
         }
       } else if (kind === 'key') {
         const key = String(step.key || '')
         if (!KEY_RE.test(key)) return 'Tecla inválida.'
         await sleep(between(80, 200))
+        ensureActive()
         await page.keyboard.press(key)
       } else if (kind === 'scroll') {
         const cx = VIEWPORT.width / 2
         const cy = VIEWPORT.height / 2
+        ensureActive()
         await page.mouse.move(cx, cy)
         session.mouse = { x: cx, y: cy }
         const total = step.direction === 'up' ? -650 : 650
         for (const part of [0.5, 0.3, 0.2]) {
+          ensureActive()
           await page.mouse.wheel(0, total * part)
           await sleep(between(120, 300))
         }
@@ -807,26 +986,33 @@ export class DesktopAgent {
 
   // -------------------------------------------------------------------- check
 
-  private async runCheck(session: BotSession, check: AppCheckDef, timeout: number): Promise<Dict> {
+  private async runCheck(
+    session: BotSession, check: AppCheckDef, timeout: number, generation: number,
+  ): Promise<Dict> {
+    this.ensureOperation(generation)
     let page: Page | null = check.site
       ? null
       : (this.pages(session).find(tab => onHost(tab, check.host)) ?? null)
     let temporary: Page | null = null
-    if (!page) {
-      if (session.watching || session.agent) return { status: 'busy' }
-      const current = session.page && !session.page.isClosed() ? session.page : null
-      if (current && (current.url() === '' || current.url() === 'about:blank')) {
-        page = current
-      } else {
-        page = await session.context.newPage()
-        temporary = page
-      }
-      await page.goto(check.url, { waitUntil: 'commit', timeout: timeout * 1000 })
-    }
     try {
-      return await this.readApp(page, check, timeout)
+      if (!page) {
+        if (session.watching || session.agent) return { status: 'busy' }
+        const current = session.page && !session.page.isClosed() ? session.page : null
+        if (current && (current.url() === '' || current.url() === 'about:blank')) {
+          page = current
+        } else {
+          page = await session.context.newPage()
+          temporary = page
+        }
+        this.ensureOperation(generation)
+        await page.goto(check.url, { waitUntil: 'commit', timeout: timeout * 1000 })
+      }
+      const result = await this.readApp(page, check, timeout)
+      this.ensureOperation(generation)
+      return result
     } finally {
-      if (temporary && !temporary.isClosed()) await suppress(() => temporary?.close())
+      const toClose = temporary
+      if (toClose && !toClose.isClosed()) await suppress(() => toClose.close())
     }
   }
 

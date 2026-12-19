@@ -17,4 +17,12 @@ contextBridge.exposeInMainWorld('zaiDesk', {
     allowScreen: boolean
     allowClipboardRead: boolean
   }) => ipcRenderer.invoke('desktop:save-computer-settings', value),
+  quickSend: (text: string) => ipcRenderer.invoke('quick:send', text),
+  quickClose: () => ipcRenderer.invoke('quick:close'),
+  stopActiveBot: () => ipcRenderer.invoke('activity:stop'),
+  onActivity: (callback: (payload: { names: string[] }) => void) => {
+    const handler = (_event: unknown, payload: { names: string[] }) => callback(payload)
+    ipcRenderer.on('activity:update', handler)
+    return () => ipcRenderer.removeListener('activity:update', handler)
+  },
 })
