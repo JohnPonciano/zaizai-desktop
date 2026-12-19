@@ -14,6 +14,8 @@ import { defaultSettings, loadSettings, saveSettings } from './settings'
 import type { Settings, TokenCipher } from './settings'
 import { DesktopConnection } from './wsClient'
 import type { ConnectionStatus } from './wsClient'
+import { computerAuthorized, isLocalAccessPage, setupReviewed, SETUP_VERSION } from './setup'
+import type { IpcMainInvokeEvent } from 'electron'
 
 let window: BrowserWindow | null = null
 let quickWindow: BrowserWindow | null = null
@@ -29,6 +31,23 @@ let quitting = false
 let updateReady = false
 let status: ConnectionStatus = 'disconnected'
 let cipher: TokenCipher | null = null
+let computer: ComputerTools | null = null
+
+function requireLocalAccessPage(event: IpcMainInvokeEvent): void {
+  if (!window || event.sender !== window.webContents
+    || event.senderFrame !== window.webContents.mainFrame
+    || !isLocalAccessPage(event.senderFrame.url, join(__dirname, '..', 'renderer'))) {
+    throw new Error('Altere os acessos somente na tela local deste computador.')
+  }
+}
+
+function syncComputerConnection(): void {
+  const allowed = computerAuthorized(settings)
+  agent?.setPaused(settings.paused || !allowed)
+  if (allowed) connection?.restart()
+  else connection?.stop()
+  refreshTray()
+}
 
 function persist(): void {
   saveSettings(app.getPath('userData'), settings, cipher)
@@ -48,6 +67,10 @@ const WEB_SESSION_COOKIE = 'dot_session'
 /** Janela logada sem segunda tela de login: tem cookie válido, usa; senão troca um código único do app. */
 async function loadWebWithSession(): Promise<void> {
   if (!window) return
+  if (!setupReviewed(settings)) {
+    showPairing()
+    return
+  }
   if (!settings.token) {
     loadWeb()
     return
@@ -84,7 +107,9 @@ async function logout(): Promise<Dict> {
   // com timeout curto, usando o token capturado antes de limpar.
   const token = settings.token
   const serverUrl = settings.serverUrl
-  settings = { ...settings, token: '', storedTokenEnc: '', deviceCode: '', deviceUserCode: '' }
+  settings = { ...settings, token: '', storedTokenEnc: '', deviceCode: '', deviceUserCode: '',
+    setupVersion: 0, computerAccessGranted: false }
+  agent?.setPaused(true)
   persist()
   if (window) {
     await window.webContents.session.clearStorageData().catch(() => undefined)
@@ -111,7 +136,8 @@ async function logout(): Promise<Dict> {
 
 function showPairing(): void {
   if (!window) return
-  void window.loadFile(join(__dirname, '..', 'renderer', 'pairing.html'))
+  window.show()
+  void window.loadFile(join(__dirname, '..', 'renderer', 'onboarding.html'))
 }
 
 function appState(): Dict {
@@ -129,6 +155,8 @@ function appState(): Dict {
     serverMessage: connection?.lastCloseReason ?? '',
     updateReady,
     paused: settings.paused,
+    setupReviewed: setupReviewed(settings),
+    computerAccessGranted: computerAuthorized(settings),
   }
 }
 
@@ -238,13 +266,13 @@ function refreshTray(): void {
   const state = appState()
   const activeNames = [...activeBots.values()]
   const label = state.paired
-    ? `ZaiZai — ${state.paused ? 'pausado' : state.status === 'connected' ? 'conectado' : 'desconectado'}` +
+    ? `ZaiZai — ${!state.computerAccessGranted ? 'somente nuvem' : state.paused ? 'pausado' : state.status === 'connected' ? 'conectado' : 'desconectado'}` +
       (activeNames.length ? ` · ${activeNames[0]} usando o PC` : '')
     : 'ZaiZai — não pareado'
   tray.setToolTip(label)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir o ZaiZai', click: () => { window?.show(); window?.focus(); void loadWebWithSession() } },
-    { label: 'Parear este computador…', click: () => { window?.show(); showPairing() } },
+    { label: 'Acessos deste computador…', click: () => { window?.show(); showPairing() } },
     {
       label: updateReady ? 'Reiniciar para atualizar' : 'Procurar atualizações',
       click: () => {
@@ -264,14 +292,13 @@ function refreshTray(): void {
     },
     {
       label: 'Pausar computador',
+      enabled: computerAuthorized(settings),
       type: 'checkbox',
       checked: settings.paused,
       click: item => {
         settings = { ...settings, paused: item.checked }
+        syncComputerConnection()
         persist()
-        agent?.setPaused(item.checked)
-        connection?.restart()
-        refreshTray()
       },
     },
     { label: 'Sair da conta', enabled: Boolean(state.paired), click: () => { void logout() } },
@@ -324,16 +351,17 @@ function createTray(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('desktop:get-state', () => appState())
-  ipcMain.handle('desktop:save-pairing', (_event, serverUrl: unknown, token: unknown) => {
+  ipcMain.handle('desktop:get-state', event => { requireLocalAccessPage(event); return appState() })
+  ipcMain.handle('desktop:save-pairing', (event, serverUrl: unknown, token: unknown) => {
+    requireLocalAccessPage(event)
     const url = String(serverUrl || '').trim().replace(/\/$/, '')
     const code = String(token || '').trim()
     if (!/^https?:\/\//.test(url)) throw new Error('Informe um endereço válido do servidor (https://…).')
     if (!code) throw new Error('Cole o código de pareamento gerado no ZaiZai.')
-    settings = { ...settings, serverUrl: url, token: code, storedTokenEnc: undefined }
+    settings = { ...settings, serverUrl: url, token: code, storedTokenEnc: undefined,
+      setupVersion: 0, computerAccessGranted: false }
     persist()
-    connection?.restart()
-    refreshTray()
+    syncComputerConnection()
     void loadWebWithSession()
     return appState()
   })
@@ -341,40 +369,50 @@ function registerIpc(): void {
     void loadWebWithSession()
     return appState()
   })
-  ipcMain.handle('desktop:start-login', async () => {
+  ipcMain.handle('desktop:start-login', async event => {
+    requireLocalAccessPage(event)
     if (deviceLogin) {
       await deviceLogin.start(
         `${hostname()} (${platformLabel()})`, platformLabel(), app.getVersion())
     }
     return appState()
   })
-  ipcMain.handle('desktop:cancel-login', () => {
+  ipcMain.handle('desktop:cancel-login', event => {
+    requireLocalAccessPage(event)
     settings = { ...settings, deviceCode: '', deviceUserCode: '' }
     persist()
     deviceLogin?.cancel()
     return appState()
   })
-  ipcMain.handle('desktop:logout', () => logout())
-  ipcMain.handle('desktop:unpair', () => logout())
-  ipcMain.handle('desktop:pick-workspace', async () => {
-    const picked = await dialog.showOpenDialog(window!, { properties: ['openDirectory', 'createDirectory'] })
+  ipcMain.handle('desktop:logout', event => { requireLocalAccessPage(event); return logout() })
+  ipcMain.handle('desktop:unpair', event => { requireLocalAccessPage(event); return logout() })
+  ipcMain.handle('desktop:pick-workspace', async (event, location: unknown) => {
+    requireLocalAccessPage(event)
+    const preset = location === 'documents' || location === 'downloads' || location === 'desktop'
+      ? app.getPath(location) : undefined
+    const picked = await dialog.showOpenDialog(window!, {
+      title: 'Escolha uma pasta que os bots poderão acessar',
+      defaultPath: preset, properties: ['openDirectory', 'createDirectory'],
+    })
     if (!picked.canceled && picked.filePaths[0]) {
       const folder = picked.filePaths[0]
       if (!settings.workspaces.includes(folder)) {
         settings = { ...settings, workspaces: [...settings.workspaces, folder] }
         persist()
-        connection?.restart()
+        syncComputerConnection()
       }
     }
     return appState()
   })
-  ipcMain.handle('desktop:remove-workspace', (_event, path: unknown) => {
+  ipcMain.handle('desktop:remove-workspace', (event, path: unknown) => {
+    requireLocalAccessPage(event)
     settings = { ...settings, workspaces: settings.workspaces.filter(item => item !== String(path || '')) }
     persist()
-    connection?.restart()
+    syncComputerConnection()
     return appState()
   })
-  ipcMain.handle('desktop:save-computer-settings', (_event, value: unknown) => {
+  ipcMain.handle('desktop:save-computer-settings', (event, value: unknown) => {
+    requireLocalAccessPage(event)
     const next = (value && typeof value === 'object' ? value : {}) as Dict
     settings = {
       ...settings,
@@ -383,10 +421,49 @@ function registerIpc(): void {
       allowClipboardRead: next.allowClipboardRead === true,
     }
     persist()
-    connection?.restart()
+    syncComputerConnection()
     return appState()
   })
-  ipcMain.handle('quick:send', async (_event, text: unknown) => {
+  ipcMain.handle('desktop:check-access', async event => {
+    requireLocalAccessPage(event)
+    const folders = []
+    for (const path of settings.workspaces) {
+      try {
+        if (!computer) throw new Error('Recursos ainda não disponíveis.')
+        await computer.fsList({ path })
+        folders.push({ path, ok: true })
+      } catch {
+        folders.push({ path, ok: false })
+      }
+    }
+    return { browser: findBrowser()?.name ?? null, folders, paired: Boolean(settings.token) }
+  })
+  ipcMain.handle('desktop:complete-setup', (event, value: unknown) => {
+    requireLocalAccessPage(event)
+    const next = (value && typeof value === 'object' ? value : {}) as Dict
+    if (!settings.token) throw new Error('Entre na sua conta antes de autorizar este computador.')
+    if (next.browserAccepted !== true) throw new Error('Confirme os acessos antes de concluir.')
+    settings = { ...settings, setupVersion: SETUP_VERSION, computerAccessGranted: true }
+    persist()
+    syncComputerConnection()
+    void loadWebWithSession()
+    return appState()
+  })
+  ipcMain.handle('desktop:cloud-only', event => {
+    requireLocalAccessPage(event)
+    if (!settings.token) throw new Error('Entre na sua conta primeiro.')
+    settings = { ...settings, setupVersion: SETUP_VERSION, computerAccessGranted: false }
+    syncComputerConnection()
+    persist()
+    void loadWebWithSession()
+    return appState()
+  })
+  ipcMain.handle('quick:send', async (event, text: unknown) => {
+    // Só a janela local de pergunta rápida envia; a página web aberta na
+    // janela principal (mesmo preload) não pode mandar chat em nome da pessoa.
+    if (!quickWindow || event.sender !== quickWindow.webContents) {
+      return { ok: false, error: 'Pergunta rápida indisponível nesta janela.' }
+    }
     const content = String(text || '').trim()
     if (!content) return { ok: false, error: 'Escreva uma pergunta.' }
     if (!window) return { ok: false, error: 'Abra o app e entre primeiro.' }
@@ -424,8 +501,11 @@ function registerIpc(): void {
       return { ok: false, error: 'Sem conexão com o servidor.' }
     }
   })
-  ipcMain.handle('quick:close', () => quickWindow?.hide())
-  ipcMain.handle('activity:stop', async () => {
+  ipcMain.handle('quick:close', event => {
+    if (quickWindow && event.sender === quickWindow.webContents) quickWindow.hide()
+  })
+  ipcMain.handle('activity:stop', async event => {
+    if (!activityWindow || event.sender !== activityWindow.webContents) return { ok: false }
     const [botId] = [...activeBots.keys()]
     if (botId && agent) await agent.agentControl({ bot_id: botId, command: 'stop' }).catch(() => undefined)
     return { ok: true }
@@ -438,7 +518,7 @@ function appMenu(): Menu {
       label: 'Arquivo',
       submenu: [
         { label: 'Recarregar', accelerator: 'CmdOrCtrl+R', click: () => window?.reload() },
-        { label: 'Parear este computador…', click: showPairing },
+        { label: 'Acessos deste computador…', click: showPairing },
         { type: 'separator' },
         { label: 'Sair', accelerator: 'CmdOrCtrl+Q', click: () => { quitting = true; app.quit() } },
       ],
@@ -481,8 +561,8 @@ if (!app.requestSingleInstanceLock()) {
         trackActivity(botId, message)
         connection?.publish(botId, message)
       })
-    agent.setPaused(settings.paused)
-    const computer = new ComputerTools(
+    agent.setPaused(settings.paused || !computerAuthorized(settings))
+    computer = new ComputerTools(
       () => settings,
       { clipboard, shell, desktopCapturer })
     connection = new DesktopConnection(
@@ -504,10 +584,10 @@ if (!app.requestSingleInstanceLock()) {
       {
         openExternal: url => shell.openExternal(url),
         onAuthorized: token => {
-          settings = { ...settings, token, storedTokenEnc: undefined, deviceCode: '', deviceUserCode: '' }
+          settings = { ...settings, token, storedTokenEnc: undefined, deviceCode: '', deviceUserCode: '',
+            setupVersion: 0, computerAccessGranted: false }
           persist()
-          connection?.restart()
-          refreshTray()
+          syncComputerConnection()
           void loadWebWithSession()
         },
         onChanged: () => refreshTray(),
@@ -528,7 +608,7 @@ if (!app.requestSingleInstanceLock()) {
     applyAutostart()
     checkForUpdates()
     setInterval(checkForUpdates, 6 * 60 * 60 * 1000)
-    if (settings.token) connection.start()
+    if (computerAuthorized(settings)) connection.start()
     else if (settings.deviceCode) deviceLogin.resume(settings.deviceCode, settings.deviceUserCode)
   })
 

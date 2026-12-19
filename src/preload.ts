@@ -10,7 +10,10 @@ contextBridge.exposeInMainWorld('zaiDesk', {
   openWeb: () => ipcRenderer.invoke('desktop:open-web'),
   unpair: () => ipcRenderer.invoke('desktop:unpair'),
   logout: () => ipcRenderer.invoke('desktop:logout'),
-  pickWorkspace: () => ipcRenderer.invoke('desktop:pick-workspace'),
+  pickWorkspace: (location?: string) => ipcRenderer.invoke('desktop:pick-workspace', location),
+  checkAccess: () => ipcRenderer.invoke('desktop:check-access'),
+  completeSetup: (value: { browserAccepted: boolean }) => ipcRenderer.invoke('desktop:complete-setup', value),
+  cloudOnly: () => ipcRenderer.invoke('desktop:cloud-only'),
   removeWorkspace: (path: string) => ipcRenderer.invoke('desktop:remove-workspace', path),
   saveComputerSettings: (value: {
     allowShell: boolean
