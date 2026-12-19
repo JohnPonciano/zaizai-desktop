@@ -563,6 +563,9 @@ export class DesktopAgent {
     const url = normalizeUrl(String(params.url || ''), { allowPrivate: true })
     if (!url) throw new RpcError('Endereço não permitido.', 400)
     const session = await this.ensureSession(botId)
+    if (session.checking) {
+      throw new RpcError('O navegador está sendo conferido. Aguarde antes de abrir o sistema.', 409)
+    }
     if (session.agent && !session.agent.stopped) {
       throw new RpcError(
         'O bot já está usando o navegador agora. Pare a navegação dele antes de abrir o sistema.', 409)
