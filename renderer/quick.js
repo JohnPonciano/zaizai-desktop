@@ -5,9 +5,12 @@ const errorEl = document.getElementById('error')
 
 window.addEventListener('focus', () => input.focus())
 
+let sending = false
+
 async function send() {
   const text = input.value.trim()
-  if (!text || !desk) return
+  if (!text || !desk || sending) return
+  sending = true
   sendButton.disabled = true
   errorEl.textContent = ''
   try {
@@ -20,6 +23,7 @@ async function send() {
   } catch (error) {
     errorEl.textContent = String(error && error.message ? error.message : error)
   } finally {
+    sending = false
     sendButton.disabled = false
     input.focus()
   }

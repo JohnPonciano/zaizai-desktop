@@ -164,6 +164,12 @@ function updateActivityWindow(): void {
       },
     })
     activityWindow.on('closed', () => { activityWindow = null })
+    // O primeiro update pode chegar antes do listener do renderer existir;
+    // reenvia o estado atual quando a página termina de carregar.
+    activityWindow.webContents.once('did-finish-load', () => {
+      const current = [...activeBots.values()]
+      if (current.length) activityWindow?.webContents.send('activity:update', { names: current })
+    })
     void activityWindow.loadFile(join(__dirname, '..', 'renderer', 'activity.html'))
   }
   const { workArea } = screen.getPrimaryDisplay()
@@ -263,6 +269,7 @@ function refreshTray(): void {
       click: item => {
         settings = { ...settings, paused: item.checked }
         persist()
+        if (item.checked) agent?.clearAllAgents()
         connection?.restart()
         refreshTray()
       },

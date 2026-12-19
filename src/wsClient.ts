@@ -118,7 +118,10 @@ export class DesktopConnection {
   }
 
   private async dispatch(method: string, params: Dict): Promise<unknown> {
-    if (this.getSettings().paused && !['computer_info', 'profile_status'].includes(method)) {
+    // Pausado bloqueia o trabalho, mas a limpeza do ciclo de vida continua
+    // passando (encerrar/parar uma corrida não pode ficar preso no estado).
+    const pausedAllowed = ['computer_info', 'profile_status', 'agent_finish', 'agent_control', 'agent_status']
+    if (this.getSettings().paused && !pausedAllowed.includes(method)) {
       throw new RpcError('Computador pausado pela pessoa. Os bots estão usando a nuvem.', 503)
     }
     const agent = this.agent

@@ -205,6 +205,16 @@ export class DesktopAgent {
     for (const botId of [...this.sessions.keys()]) await this.closeSession(botId)
   }
 
+  /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
+  clearAllAgents(): void {
+    for (const session of this.sessions.values()) {
+      if (session.agent) {
+        session.agent = null
+        void this.publishState(session)
+      }
+    }
+  }
+
   private pages(session: BotSession): Page[] {
     return session.context.pages().filter(page => !page.isClosed())
   }
