@@ -722,23 +722,30 @@ export class DesktopAgent {
   }
 
   private async snapshot(session: BotSession): Promise<Dict> {
+    const generation = this.pauseGeneration
+    this.ensureOperation(generation)
     const page = session.page
     if (!page || page.isClosed()) return { url: '', title: '', text: '', elements: [] }
     await this.settle(page)
+    this.ensureOperation(generation)
     const state = await this.appState(page)
+    this.ensureOperation(generation)
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await this.evalJs<Dict>(page, SNAPSHOT_JS)
+      this.ensureOperation(generation)
       if (result && typeof result === 'object') {
         if (state) result.app_state = state
         session.lastElements = Array.isArray(result.elements) ? result.elements as Dict[] : []
         if (session.wantLook) {
           session.wantLook = false
           const shot = await suppress(() => page.screenshot({ type: 'jpeg', quality: 55, timeout: 10_000 }))
+          this.ensureOperation(generation)
           if (shot) result.screenshot = shot.toString('base64')
         }
         return result
       }
       await sleep(1000)
+      this.ensureOperation(generation)
     }
     return { url: page.url(), title: '', text: '', elements: [] }
   }

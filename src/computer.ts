@@ -85,7 +85,19 @@ export class ComputerTools {
       throw new RpcError('Nenhuma pasta liberada neste computador. Escolha uma no app ZaiZai (pareamento).', 403)
     }
     const raw = typeof pathArg === 'string' && pathArg.trim() ? pathArg.trim() : roots[0]
-    const candidate = isAbsolute(raw) ? resolve(raw) : resolve(roots[0], raw)
+    let candidate = isAbsolute(raw) ? resolve(raw) : resolve(roots[0], raw)
+    // A pasta escolhida pela pessoa pode ser um link/junction autorizado.
+    // Traduz apenas esse alias explícito; links internos ainda passam pela
+    // checagem canônica abaixo e não podem sair do destino autorizado.
+    for (const selected of this.getSettings().workspaces) {
+      const alias = resolve(selected)
+      if (!isInside(candidate, alias)) continue
+      try {
+        const root = realpathSync(alias)
+        if (roots.includes(root)) candidate = resolve(root, relative(alias, candidate))
+      } catch { /* uma raiz removida não concede acesso */ }
+      break
+    }
     if (!roots.some(root => isInside(candidate, root))) {
       throw new RpcError('Caminho fora das pastas liberadas neste computador.', 403)
     }

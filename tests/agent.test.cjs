@@ -118,3 +118,23 @@ test('RPC dispatch discards all pending work results after pause and resume', as
   completed({ text: 'private' })
   await assert.rejects(pending, error => error.status === 409)
 })
+
+test('snapshot stops before the wantLook capture when its evaluation crosses a pause', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let evaluated
+  let started
+  const ready = new Promise(resolve => { started = resolve })
+  let captures = 0
+  const page = { isClosed: () => false, screenshot: async () => { captures += 1 } }
+  const session = { page, wantLook: true }
+  agent.settle = async () => {}
+  agent.appState = async () => undefined
+  agent.evalJs = () => { started(); return new Promise(resolve => { evaluated = resolve }) }
+  const pending = agent.snapshot(session)
+  await ready
+  agent.setPaused(true)
+  agent.setPaused(false)
+  evaluated({ text: 'private', elements: [] })
+  await assert.rejects(pending, error => error.status === 409)
+  assert.equal(captures, 0)
+})
