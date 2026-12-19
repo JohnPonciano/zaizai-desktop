@@ -113,6 +113,7 @@ export class DesktopAgent {
   private sessions = new Map<string, BotSession>()
   private opening: Promise<void> = Promise.resolve()
   private paused = false
+  private pauseGeneration = 0
   private readonly publish: Publish
   private readonly profilesRoot: string
 
@@ -225,7 +226,10 @@ export class DesktopAgent {
 
   setPaused(paused: boolean): void {
     this.paused = paused
-    if (paused) this.clearAllAgents()
+    if (paused) {
+      this.pauseGeneration += 1
+      this.clearAllAgents()
+    }
   }
 
   private pages(session: BotSession): Page[] {
@@ -513,8 +517,13 @@ export class DesktopAgent {
   }
 
   async agentStart(params: Dict): Promise<Dict> {
+    const generation = this.pauseGeneration
+    if (this.paused) throw new RpcError('O computador está pausado.', 409)
     const botId = String(params.bot_id || '')
     const session = await this.ensureSession(botId)
+    if (this.paused || generation !== this.pauseGeneration) {
+      throw new RpcError('O computador foi pausado antes de iniciar a navegação.', 409)
+    }
     if (session.agent) throw new RpcError('O bot já está usando o navegador.', 409)
     session.agent = {
       name: String(params.name || 'Bot').slice(0, 48),

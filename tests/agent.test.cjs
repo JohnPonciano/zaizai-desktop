@@ -56,3 +56,16 @@ test('pause also stops a screencast whose start was still pending', async () => 
   assert.equal(session.casting, false)
   assert.ok(commands.includes('Page.stopScreencast'))
 })
+
+test('pause invalidates an agent start still waiting for Chrome, even after resume', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  const session = { agent: null }
+  agent.ensureSession = () => new Promise(resolve => { opened = resolve })
+  const pending = agent.agentStart({ bot_id: 'test' })
+  agent.setPaused(true)
+  agent.setPaused(false)
+  opened(session)
+  await assert.rejects(pending, error => error.status === 409)
+  assert.equal(session.agent, null)
+})
