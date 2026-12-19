@@ -2,6 +2,10 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, screen, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
+
+// Atualização só instala pelo clique explícito em "Reiniciar para atualizar" —
+// sair do app nunca instala nada por baixo dos panos.
+autoUpdater.autoInstallOnAppQuit = false
 import { DesktopAgent } from './agent'
 import { DeviceLogin } from './deviceLogin'
 import { ComputerTools } from './computer'
