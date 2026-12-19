@@ -59,6 +59,14 @@ bots (worker) ──browser.py───────────────┘ (
   `backend/app/browser.py` (máquina online tem prioridade; sem ela, nuvem) e
   as ferramentas do computador como pseudo-servidor `Computador` no fluxo de
   ferramentas do chat (leitura direta; escrita/terminal com aprovação).
+- **Sistemas conectados por bot** (intranet da clínica, sistema da oficina):
+  o cadastro (nome + endereço) fica no servidor; o login é feito uma vez no
+  perfil local daquele bot, visível para a pessoa (**Entrar agora** abre o
+  sistema no Chrome/Edge deste PC — a senha nunca sai daqui). Pelo desktop,
+  endereços privados e da rede local são permitidos (inclusive `http://` e
+  portas não padrão), exceto o endereço de metadados de nuvem; na nuvem,
+  IP privado continua bloqueado. Cada bot pode ter o uso do computador
+  desligado nas configurações dele.
 
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de
 "app conectado" aparece enquanto o navegador do bot está aberto); instaladores

@@ -37,8 +37,24 @@ export function isInternalUrl(raw: string): boolean {
   return false
 }
 
-/** Normaliza o endereço digitado pelo bot/usuário; null = não permitido. */
-export function normalizeUrl(rawInput: string): string | null {
+function isLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true
+  return isIP(host) ? isPrivateIp(host) : false
+}
+
+function isMetadataHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return host === '169.254.169.254' || host === 'metadata.google.internal'
+}
+
+/**
+ * Normaliza o endereço digitado pelo bot/usuário; null = não permitido.
+ * Sem allowPrivate (nuvem): nada de IP privado/loopback/nome interno.
+ * Com allowPrivate (app desktop, PC da pessoa): a intranet dela é permitida —
+ * inclusive http puro — exceto o endereço de metadados de nuvem.
+ */
+export function normalizeUrl(rawInput: string, options?: { allowPrivate?: boolean }): string | null {
   let value = rawInput.trim().slice(0, 2048)
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(value)) {
     value = value.includes('.') && !value.includes(' ')
@@ -52,12 +68,15 @@ export function normalizeUrl(rawInput: string): string | null {
     return null
   }
   const port = parts.port ? Number(parts.port) : null
+  const blocked = options?.allowPrivate
+    ? isMetadataHost(parts.hostname)
+    : isInternalUrl(value)
   if ((parts.protocol !== 'http:' && parts.protocol !== 'https:') ||
-      isInternalUrl(value) || parts.username || parts.password ||
-      (port !== null &&![80, 443].includes(port))) {
+      blocked || parts.username || parts.password ||
+      (!options?.allowPrivate && port !== null && ![80, 443].includes(port))) {
     return null
   }
-  if (parts.protocol === 'http:') {
+  if (parts.protocol === 'http:' && !(options?.allowPrivate && isLocalHost(parts.hostname))) {
     parts.protocol = 'https:'
     if (parts.port === '80') parts.port = ''
   }

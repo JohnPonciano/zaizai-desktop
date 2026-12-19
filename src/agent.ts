@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core'
 import type { BrowserContext, CDPSession, Locator, Page } from 'playwright-core'
 import { CURSOR_JS, HEAL_JS, SNAPSHOT_JS, WHATSAPP_CHATS, WHATSAPP_PROBE } from './snapshotJs'
 import { findBrowser } from './findBrowser'
-import { isInternalUrl, normalizeUrl } from './url'
+import { normalizeUrl } from './url'
 import { between, clamp, sleep, suppress } from './util'
 
 export class RpcError extends Error {
@@ -399,7 +399,7 @@ export class DesktopAgent {
       } else if (kind === 'key' && typeof event.key === 'string' && KEY_RE.test(event.key)) {
         await page.keyboard.press(event.key)
       } else if (kind === 'navigate' && typeof event.url === 'string') {
-        const url = normalizeUrl(event.url)
+        const url = normalizeUrl(event.url, { allowPrivate: true })
         if (!url) {
           this.publish(botId, { type: 'error', message: 'Endereço não permitido.' })
           return
@@ -424,7 +424,7 @@ export class DesktopAgent {
       return
     }
     const hasUrl = typeof rawUrl === 'string' && rawUrl.trim().length > 0
-    const url = hasUrl ? normalizeUrl(String(rawUrl)) : null
+    const url = hasUrl ? normalizeUrl(String(rawUrl), { allowPrivate: true }) : null
     if (hasUrl && !url) {
       this.publish(session.botId, { type: 'error', message: 'Endereço não permitido.' })
       return
@@ -557,13 +557,29 @@ export class DesktopAgent {
     return { ok: error === null, error }
   }
 
+  /** Abre um sistema cadastrado do bot (intranet inclusa), visível para a pessoa logar. */
+  async openSystem(params: Dict): Promise<Dict> {
+    const botId = String(params.bot_id || '')
+    const url = normalizeUrl(String(params.url || ''), { allowPrivate: true })
+    if (!url) throw new RpcError('Endereço não permitido.', 400)
+    const session = await this.ensureSession(botId)
+    const page = session.page && !session.page.isClosed()
+      ? session.page
+      : await session.context.newPage()
+    await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+    await this.publishState(session)
+    return { ok: true, url: page.url() }
+  }
+
   async check(params: Dict): Promise<Dict> {
     const botId = String(params.bot_id || '')
     let check: AppCheckDef | undefined
     if (typeof params.url === 'string' && params.url) {
-      if (!params.url.startsWith('https://')) throw new RpcError('Endereço não permitido.', 400)
-      const normalized = normalizeUrl(params.url)
-      if (!normalized || isInternalUrl(normalized)) throw new RpcError('Endereço não permitido.', 400)
+      if (!params.url.startsWith('https://') && !params.url.startsWith('http://')) {
+        throw new RpcError('Endereço não permitido.', 400)
+      }
+      const normalized = normalizeUrl(params.url, { allowPrivate: true })
+      if (!normalized) throw new RpcError('Endereço não permitido.', 400)
       check = { url: normalized, host: (new URL(normalized).hostname || '').toLowerCase(), site: true }
     } else {
       check = APP_CHECKS[String(params.app || '')]
@@ -709,7 +725,7 @@ export class DesktopAgent {
     const kind = String(step.do || '')
     try {
       if (kind === 'navigate') {
-        const url = normalizeUrl(String(step.url || ''))
+        const url = normalizeUrl(String(step.url || ''), { allowPrivate: true })
         if (!url) return 'Endereço não permitido.'
         await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
       } else if (kind === 'click') {
