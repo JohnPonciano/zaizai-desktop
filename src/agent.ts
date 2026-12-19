@@ -218,14 +218,7 @@ export class DesktopAgent {
   /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
   clearAllAgents(): void {
     this.watchRequests.clear()
-    const releases: Promise<unknown>[] = []
-    for (const [page, buttons] of this.pressedButtons) {
-      for (const button of buttons) {
-        releases.push(suppress(() => page.mouse.up({ button })))
-      }
-    }
-    this.pressedButtons.clear()
-    this.inputCleanup = Promise.all([this.inputCleanup, ...releases]).then(() => undefined)
+    void this.releaseButtons([...this.pressedButtons.keys()])
     for (const session of this.sessions.values()) {
       session.watching = false
       session.lastFrame = null
@@ -527,6 +520,19 @@ export class DesktopAgent {
     await page.mouse.down({ button, clickCount })
   }
 
+  private releaseButtons(pages: Iterable<Page>): Promise<void> {
+    const releases: Promise<unknown>[] = [this.inputCleanup]
+    for (const page of pages) {
+      const buttons = this.pressedButtons.get(page)
+      this.pressedButtons.delete(page)
+      for (const button of buttons ?? []) {
+        releases.push(suppress(() => page.mouse.up({ button })))
+      }
+    }
+    this.inputCleanup = Promise.all(releases).then(() => undefined)
+    return this.inputCleanup
+  }
+
   private async mouseUp(page: Page, button: MouseButton = 'left', clickCount = 1): Promise<void> {
     try {
       await page.mouse.up({ button, clickCount })
@@ -541,10 +547,16 @@ export class DesktopAgent {
 
   private async control(session: BotSession, command: unknown): Promise<void> {
     if (!session.agent) return
+    if (command === 'resume') {
+      const agent = session.agent
+      await this.inputCleanup
+      if (session.agent !== agent) return
+    }
     if (command === 'pause') session.agent = { ...session.agent, paused: true, step: 'Você está no controle' }
     else if (command === 'resume') session.agent = { ...session.agent, paused: false, step: 'Voltando ao trabalho…' }
     else if (command === 'stop') session.agent = { ...session.agent, stopped: true, paused: false, step: 'Parando…' }
     else return
+    if (command !== 'resume' && session.page) await this.releaseButtons([session.page])
     await this.publishState(session)
   }
 
@@ -587,6 +599,7 @@ export class DesktopAgent {
     if (this.paused) throw new RpcError('O computador está pausado.', 409)
     const botId = String(params.bot_id || '')
     const session = await this.ensureSession(botId)
+    await this.inputCleanup
     if (this.paused || generation !== this.pauseGeneration) {
       throw new RpcError('O computador foi pausado antes de iniciar a navegação.', 409)
     }
@@ -620,6 +633,7 @@ export class DesktopAgent {
     const session = this.sessions.get(String(params.bot_id || ''))
     if (session?.agent) {
       session.agent = null
+      if (session.page) await this.releaseButtons([session.page])
       await this.publishState(session)
     }
     return {}

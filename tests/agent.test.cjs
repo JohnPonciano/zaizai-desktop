@@ -275,3 +275,38 @@ test('pause releases pressed mouse buttons before accepting resumed movements', 
   assert.deepEqual(events, ['move', 'down:left', 'move', 'down:right', 'up:left', 'up:right', 'move'])
   assert.equal(agent.pressedButtons.size, 0)
 })
+
+test('agent pause and stop release an in-flight click without a late mouse-up', async () => {
+  for (const command of ['pause', 'stop']) {
+    const agent = new DesktopAgent('unused', () => {})
+    const events = []
+    const session = { agent: { paused: false, stopped: false }, page: null }
+    const page = { isClosed: () => false, mouse: {
+      down: async () => { events.push('down'); await agent.control(session, command) },
+      up: async () => { events.push('up') },
+    } }
+    session.page = page
+    agent.ensureCursor = async () => {}
+    agent.fingerprint = async () => ''
+    agent.humanMove = async () => {}
+    agent.publishState = async () => {}
+    await agent.act(session, { do: 'click_xy', x: 0.5, y: 0.5 })
+    assert.deepEqual(events, ['down', 'up'])
+    assert.equal(agent.pressedButtons.size, 0)
+  }
+})
+
+test('agent finish releases its remaining pressed buttons', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  const events = []
+  const page = { mouse: {
+    down: async () => { events.push('down') },
+    up: async () => { events.push('up') },
+  } }
+  agent.sessions.set('test', { page, agent: {} })
+  agent.publishState = async () => {}
+  await agent.mouseDown(page)
+  await agent.agentFinish({ bot_id: 'test' })
+  assert.deepEqual(events, ['down', 'up'])
+  assert.equal(agent.pressedButtons.size, 0)
+})
