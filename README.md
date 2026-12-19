@@ -8,15 +8,33 @@ protocolo do serviço de navegador — o bot vê a mesma tela, clica e digita ig
 só muda onde o navegador mora. Isso resolve sites que bloqueiam IP de servidor
 (Google pedia login, Akamai/F5 devolviam 403 etc.).
 
+## Primeiro acesso e autorização do computador (0.2.1)
+
+Entrar na conta não libera o PC. O app apresenta quatro etapas locais: conta,
+pastas escolhidas no seletor do sistema, recursos opcionais e resumo com
+confirmação explícita. Instalações antigas também passam por essa revisão,
+sem apagar as pastas já escolhidas. O terminal continua desligado por padrão.
+
+Até concluir, a conexão de comandos do PC não é iniciada. **Usar somente a
+nuvem** mantém os recursos locais bloqueados. Para revisar ou revogar depois,
+use **Arquivo → Acessos deste computador** ou a mesma opção na bandeja.
+Páginas web e iframes não podem alterar essas permissões por IPC.
+
+O teste de acessos verifica leitura das pastas escolhidas e a presença de
+Chrome/Edge; não executa comandos, não grava arquivos nem captura a tela.
+Atualmente o app opera navegador, arquivos autorizados e ferramentas do
+sistema. **Não é controle visual completo de qualquer programa do Windows.**
+
 ## Como a pessoa usa
 
 1. Baixa o instalador (Windows `.exe` / Linux `.AppImage` ou `.deb`) na página
    de Releases do repositório.
-2. No ZaiZai (web), vai em **Integrações → App desktop** e gera um **código de
-   pareamento** para o computador (o plano limita quantos PCs podem parear).
-3. Abre o app, cola servidor + código e clica em **Salvar e conectar**.
-4. Pronto: os bots dela passam a navegar neste computador. Fechar o app (ou
-   revogar o pareamento) volta tudo para o navegador em nuvem automaticamente.
+2. Abre o app e toca em **Entrar com a minha conta** — o navegador abre no
+   ZaiZai para login e autorização do computador (login único, sem copiar código).
+3. No app, escolhe as **pastas liberadas** e os **recursos opcionais**
+   (terminal, capturas, área de transferência) e confirma o resumo.
+4. Pronto: os bots passam a usar este computador dentro dos acessos escolhidos.
+   Fechar o app (ou revogar o pareamento) volta tudo para a nuvem automaticamente.
 
 O código aparece uma vez só — guardamos apenas o hash dele. Revogar em
 Integrações desconecta o computador na hora.

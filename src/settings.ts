@@ -22,6 +22,9 @@ export interface Settings {
   autoStart: boolean
   /** Pausado pela pessoa: os bots voltam para a nuvem até retomar. */
   paused: boolean
+  /** Revisão local dos acessos, inclusive para instalações anteriores. */
+  setupVersion: number
+  computerAccessGranted: boolean
 }
 
 /** Cifragem do token no disco (DPAPI/libsecret via safeStorage do Electron). */
@@ -37,6 +40,7 @@ export function defaultSettings(): Settings {
     serverUrl: DEFAULT_SERVER_URL, token: '', deviceCode: '', deviceUserCode: '',
     workspaces: [], allowShell: false, allowScreen: false, allowClipboardRead: false,
     autoStart: true, paused: false,
+    setupVersion: 0, computerAccessGranted: false,
   }
 }
 
@@ -77,6 +81,8 @@ export function loadSettings(userDataDir: string, cipher?: TokenCipher | null): 
       allowClipboardRead: parsed.allowClipboardRead === true,
       autoStart: parsed.autoStart !== false,
       paused: parsed.paused === true,
+      setupVersion: typeof parsed.setupVersion === 'number' ? parsed.setupVersion : 0,
+      computerAccessGranted: parsed.computerAccessGranted === true,
     }
   } catch {
     return fallback
