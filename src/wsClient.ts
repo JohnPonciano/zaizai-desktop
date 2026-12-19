@@ -195,7 +195,7 @@ export class DesktopConnection {
       return
     }
     if (kind === 'watch') {
-      if (!this.getSettings().paused) {
+      if (packet.on !== true || !this.getSettings().paused) {
         void this.agent.watch(String(packet.bot_id || ''), packet.on === true)
       }
       return

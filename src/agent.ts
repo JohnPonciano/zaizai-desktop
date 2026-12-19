@@ -112,6 +112,7 @@ async function withTimeout<T>(action: Promise<T>, ms: number): Promise<T | undef
 export class DesktopAgent {
   private sessions = new Map<string, BotSession>()
   private opening: Promise<void> = Promise.resolve()
+  private paused = false
   private readonly publish: Publish
   private readonly profilesRoot: string
 
@@ -212,11 +213,19 @@ export class DesktopAgent {
   /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
   clearAllAgents(): void {
     for (const session of this.sessions.values()) {
+      session.watching = false
+      session.lastFrame = null
+      void this.cast(session, false)
       if (session.agent) {
         session.agent = null
         void this.publishState(session)
       }
     }
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused
+    if (paused) this.clearAllAgents()
   }
 
   private pages(session: BotSession): Page[] {
@@ -312,7 +321,7 @@ export class DesktopAgent {
 
   private async frame(session: BotSession, cdp: CDPSession, params: { sessionId: number; data: string }): Promise<void> {
     await suppress(() => cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }))
-    if (session.cdp !== cdp) return
+    if (session.cdp !== cdp || this.paused || !session.watching) return
     session.lastFrame = { type: 'frame', data: params.data }
     this.publish(session.botId, session.lastFrame)
   }
@@ -332,6 +341,16 @@ export class DesktopAgent {
   }
 
   async watch(botId: string, on: boolean): Promise<void> {
+    if (!on) {
+      const existing = this.sessions.get(botId)
+      if (existing) {
+        existing.watching = false
+        existing.lastFrame = null
+        await this.cast(existing, false)
+      }
+      return
+    }
+    if (this.paused) return
     let session: BotSession
     try {
       session = await this.ensureSession(botId)
@@ -339,6 +358,7 @@ export class DesktopAgent {
       this.publish(botId, { type: 'error', message: 'O navegador não abriu.' })
       return
     }
+    if (this.paused) return
     session.watching = on
     if (on) {
       await this.cast(session, true)

@@ -72,7 +72,7 @@ Experiência de app: notificações nativas quando um cartão de aprovação apa
 ou uma rotina/tarefa termina (sem duplicar quando a janela está em foco; clicou,
 abre a conversa); atalho global `Ctrl+Shift+Espaço` abre a pergunta rápida para
 o ZaiZai; bandeja mostra conectado/pausado/desconectado e quem está usando o PC,
-com **Pausar computador** (os bots voltam para a nuvem) e uma barrinha discreta
+com **Pausar computador** (os bots voltam para a nuvem; agentes e captura de tela locais são encerrados) e uma barrinha discreta
 “<bot> está usando este computador” com botão Parar enquanto um agente trabalha.
 
 Limitações atuais: sem leitura de cookies com o navegador fechado (o status de

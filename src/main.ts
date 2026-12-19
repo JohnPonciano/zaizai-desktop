@@ -269,7 +269,7 @@ function refreshTray(): void {
       click: item => {
         settings = { ...settings, paused: item.checked }
         persist()
-        if (item.checked) agent?.clearAllAgents()
+        agent?.setPaused(item.checked)
         connection?.restart()
         refreshTray()
       },
@@ -479,6 +479,7 @@ if (!app.requestSingleInstanceLock()) {
         trackActivity(botId, message)
         connection?.publish(botId, message)
       })
+    agent.setPaused(settings.paused)
     const computer = new ComputerTools(
       () => settings,
       { clipboard, shell, desktopCapturer })
