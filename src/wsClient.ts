@@ -130,6 +130,7 @@ export class DesktopConnection {
       case 'snapshot': return agent.snapshotPage(params)
       case 'agent_screenshot': return agent.agentScreenshot(params)
       case 'check': return agent.check(params)
+      case 'open_system': return agent.openSystem(params)
       default: return this.dispatchComputer(method, params)
     }
   }
