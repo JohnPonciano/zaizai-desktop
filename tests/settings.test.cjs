@@ -41,3 +41,19 @@ test('successful decryption followed by failed encryption preserves the existing
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a freshly paired token retains its successful save across a later encryption failure', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zaizai-settings-'))
+  try {
+    const settings = { ...defaultSettings(), token: 'new-session-secret' }
+    saveSettings(dir, settings, { encrypt: () => 'fresh-ciphertext' })
+    assert.equal(settings.storedTokenEnc, 'fresh-ciphertext')
+    settings.autoStart = false
+    saveSettings(dir, settings, { encrypt: () => null })
+    const saved = JSON.parse(readFileSync(settingsPath(dir), 'utf8'))
+    assert.equal(saved.tokenEnc, 'fresh-ciphertext')
+    assert.equal(saved.token, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

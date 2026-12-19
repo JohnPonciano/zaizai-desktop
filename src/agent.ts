@@ -114,6 +114,7 @@ export class DesktopAgent {
   private opening: Promise<void> = Promise.resolve()
   private paused = false
   private pauseGeneration = 0
+  private watchRequests = new Map<string, object>()
   private readonly publish: Publish
   private readonly profilesRoot: string
 
@@ -213,6 +214,7 @@ export class DesktopAgent {
 
   /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
   clearAllAgents(): void {
+    this.watchRequests.clear()
     for (const session of this.sessions.values()) {
       session.watching = false
       session.lastFrame = null
@@ -361,6 +363,7 @@ export class DesktopAgent {
 
   async watch(botId: string, on: boolean): Promise<void> {
     if (!on) {
+      this.watchRequests.delete(botId)
       const existing = this.sessions.get(botId)
       if (existing) {
         existing.watching = false
@@ -370,6 +373,9 @@ export class DesktopAgent {
       return
     }
     if (this.paused) return
+    const request = {}
+    const generation = this.pauseGeneration
+    this.watchRequests.set(botId, request)
     let session: BotSession
     try {
       session = await this.ensureSession(botId)
@@ -377,7 +383,8 @@ export class DesktopAgent {
       this.publish(botId, { type: 'error', message: 'O navegador não abriu.' })
       return
     }
-    if (this.paused) return
+    if (this.paused || generation !== this.pauseGeneration
+      || this.watchRequests.get(botId) !== request) return
     session.watching = on
     if (on) {
       await this.cast(session, true)

@@ -175,3 +175,19 @@ test('a check stops before goto when pause happens while creating its tab', asyn
   assert.equal(navigated, false)
   assert.equal(closed, true)
 })
+
+test('unsubscribe cancels a subscription still waiting for Chrome', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  let opened
+  const session = { watching: false, casting: false }
+  agent.ensureSession = () => new Promise(resolve => { opened = resolve })
+  let cast = false
+  agent.cast = async () => { cast = true }
+  const pending = agent.watch('test', true)
+  await agent.watch('test', false)
+  opened(session)
+  await pending
+  assert.equal(session.watching, false)
+  assert.equal(session.casting, false)
+  assert.equal(cast, false)
+})

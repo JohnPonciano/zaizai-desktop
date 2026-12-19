@@ -98,4 +98,7 @@ export function saveSettings(
       ? { ...rest, tokenEnc: storedTokenEnc }
       : { ...rest }
   writeFileSync(settingsPath(userDataDir), JSON.stringify(stored, null, 2), 'utf8')
+  // O pareamento novo ainda não passou por loadSettings: guarde também a
+  // cifra que acabou de ser escrita para proteger os próximos saves.
+  if (encrypted) settings.storedTokenEnc = encrypted
 }
