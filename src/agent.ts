@@ -26,6 +26,7 @@ export interface AgentState {
 
 type Publish = (botId: string, message: Record<string, unknown>) => void
 type Dict = Record<string, unknown>
+type MouseButton = 'left' | 'right' | 'middle'
 
 const VIEWPORT = { width: 1280, height: 800 }
 const MAX_SESSIONS = 6
@@ -115,6 +116,8 @@ export class DesktopAgent {
   private paused = false
   private pauseGeneration = 0
   private watchRequests = new Map<string, object>()
+  private pressedButtons = new Map<Page, Set<MouseButton>>()
+  private inputCleanup: Promise<void> = Promise.resolve()
   private readonly publish: Publish
   private readonly profilesRoot: string
 
@@ -215,6 +218,14 @@ export class DesktopAgent {
   /** Encerra toda corrida de agente aberta (usado ao pausar o computador). */
   clearAllAgents(): void {
     this.watchRequests.clear()
+    const releases: Promise<unknown>[] = []
+    for (const [page, buttons] of this.pressedButtons) {
+      for (const button of buttons) {
+        releases.push(suppress(() => page.mouse.up({ button })))
+      }
+    }
+    this.pressedButtons.clear()
+    this.inputCleanup = Promise.all([this.inputCleanup, ...releases]).then(() => undefined)
     for (const session of this.sessions.values()) {
       session.watching = false
       session.lastFrame = null
@@ -422,6 +433,8 @@ export class DesktopAgent {
     if (!this.operationValid(generation)) return
     const session = await this.ensureSession(botId).catch(() => null)
     if (!session || !this.operationValid(generation)) return
+    await this.inputCleanup
+    if (!this.operationValid(generation)) return
     const kind = String(event.type || '')
     if (kind === 'agent_pause' || kind === 'agent_resume' || kind === 'agent_stop') {
       await this.control(session, kind.slice('agent_'.length))
@@ -458,8 +471,8 @@ export class DesktopAgent {
         const clicks = Math.trunc(clamp(event.clicks ?? 1, 1, 3))
         await page.mouse.move(x, y)
         if (!this.operationValid(generation)) return
-        if (event.action === 'down') await page.mouse.down({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
-        else if (event.action === 'up') await page.mouse.up({ button: button as 'left' | 'right' | 'middle', clickCount: clicks })
+        if (event.action === 'down') await this.mouseDown(page, button as MouseButton, clicks)
+        else if (event.action === 'up') await this.mouseUp(page, button as MouseButton, clicks)
       } else if (kind === 'wheel') {
         await page.mouse.move(x, y)
         if (!this.operationValid(generation)) return
@@ -505,6 +518,23 @@ export class DesktopAgent {
       return
     }
     if (url) await page.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+  }
+
+  private async mouseDown(page: Page, button: MouseButton = 'left', clickCount = 1): Promise<void> {
+    const buttons = this.pressedButtons.get(page) ?? new Set<MouseButton>()
+    buttons.add(button)
+    this.pressedButtons.set(page, buttons)
+    await page.mouse.down({ button, clickCount })
+  }
+
+  private async mouseUp(page: Page, button: MouseButton = 'left', clickCount = 1): Promise<void> {
+    try {
+      await page.mouse.up({ button, clickCount })
+    } finally {
+      const buttons = this.pressedButtons.get(page)
+      buttons?.delete(button)
+      if (!buttons?.size) this.pressedButtons.delete(page)
+    }
   }
 
   // ------------------------------------------------------------------- agente
@@ -649,6 +679,7 @@ export class DesktopAgent {
     session.agent = { ...agent, step: String(params.label || '').slice(0, 160) || 'Trabalhando…' }
     const active = session.agent
     await this.publishState(session)
+    await this.inputCleanup
     this.assertAgentCurrent(session, generation, active)
     const error = await this.act(session, params, generation, active)
     return { ok: error === null, error }
@@ -864,9 +895,10 @@ export class DesktopAgent {
         const before = await this.fingerprint(page)
         await this.humanMove(session, page, box.x + box.width / 2 + between(-2, 2), box.y + box.height / 2 + between(-2, 2), ensureActive)
         ensureActive()
-        await page.mouse.down()
+        await this.mouseDown(page)
         await sleep(between(50, 120))
-        await page.mouse.up()
+        ensureActive()
+        await this.mouseUp(page)
         await this.waitTextChange(page, before)
       } else if (kind === 'click_xy') {
         const x = clamp(step.x, 0, 1) * VIEWPORT.width
@@ -874,9 +906,10 @@ export class DesktopAgent {
         const before = await this.fingerprint(page)
         await this.humanMove(session, page, x, y, ensureActive)
         ensureActive()
-        await page.mouse.down()
+        await this.mouseDown(page)
         await sleep(between(50, 120))
-        await page.mouse.up()
+        ensureActive()
+        await this.mouseUp(page)
         await this.waitTextChange(page, before)
       } else if (kind === 'look') {
         session.wantLook = true
@@ -888,9 +921,10 @@ export class DesktopAgent {
         if (box) {
           await this.humanMove(session, page, box.x + box.width / 2, box.y + box.height / 2, ensureActive)
           ensureActive()
-          await page.mouse.down()
+          await this.mouseDown(page)
           await sleep(between(40, 90))
-          await page.mouse.up()
+          ensureActive()
+          await this.mouseUp(page)
         }
         const text = String(step.text || '').slice(0, 4000)
         ensureActive()

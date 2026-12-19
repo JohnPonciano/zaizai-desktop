@@ -255,3 +255,23 @@ test('new-tab input cannot navigate if its tab creation crossed a pause', async 
   assert.equal(navigated, false)
   assert.equal(closed, true)
 })
+
+test('pause releases pressed mouse buttons before accepting resumed movements', async () => {
+  const agent = new DesktopAgent('unused', () => {})
+  const events = []
+  const page = { isClosed: () => false, mouse: {
+    move: async () => { events.push('move') },
+    down: async ({ button }) => { events.push(`down:${button}`) },
+    up: async ({ button }) => { events.push(`up:${button}`) },
+  } }
+  const session = { agent: null, page }
+  agent.ensureSession = async () => session
+  agent.ensureCursor = async () => {}
+  await agent.handleEvent('test', { type: 'mouse', action: 'down', button: 'left' })
+  await agent.handleEvent('test', { type: 'mouse', action: 'down', button: 'right' })
+  agent.setPaused(true)
+  agent.setPaused(false)
+  await agent.handleEvent('test', { type: 'mouse', action: 'move' })
+  assert.deepEqual(events, ['move', 'down:left', 'move', 'down:right', 'up:left', 'up:right', 'move'])
+  assert.equal(agent.pressedButtons.size, 0)
+})
