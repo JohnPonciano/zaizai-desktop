@@ -1,170 +1,157 @@
 const desk = window.zaiDesk
 const byId = id => document.getElementById(id)
+const TITLES = { overview: 'Visão geral', folders: 'Pastas liberadas', resources: 'Recursos', account: 'Sua conta' }
 let state = null
-let step = 0
+let section = 'overview'
 let busy = false
-let initialized = false
-let wantDashboard = false
 
-function message(text, error = false) {
-  byId('status').textContent = text
-  byId('status').classList.toggle('error', error)
+function message(text, error = false, ok = false) {
+  const el = byId('status')
+  el.textContent = text
+  el.classList.toggle('error', error)
+  el.classList.toggle('feedback-ok', ok)
 }
 
-function showStep(next) {
-  if (next > 0 && !state?.paired) return
-  step = next
-  const dashboard = step === 4
+function statusOf(s) {
+  if (!s?.paired) return { text: 'Não conectado', color: '#8b8b8b' }
+  if (!s.computerAccessGranted) return { text: 'Somente nuvem', color: '#f5c542' }
+  if (s.paused) return { text: 'Pausado — usando a nuvem', color: '#f5c542' }
+  return s.status === 'connected'
+    ? { text: 'Conectado neste PC', color: '#4ade80' }
+    : { text: 'Reconectando…', color: '#8b8b8b' }
+}
+
+function showSection(name) {
+  if ((name === 'folders' || name === 'resources') && !state?.paired) name = 'account'
+  section = name
   for (const panel of document.querySelectorAll('[data-panel]')) {
-    const isDashboard = panel.dataset.panel === 'dashboard'
-    panel.classList.toggle('hidden', isDashboard ? !dashboard : Number(panel.dataset.panel) !== step)
+    panel.classList.toggle('hidden', panel.dataset.panel !== section)
   }
-  for (const button of document.querySelectorAll('[data-step]')) {
-    if (Number(button.dataset.step) === step) button.setAttribute('aria-current', 'step')
+  for (const button of document.querySelectorAll('[data-section]')) {
+    if (button.dataset.section === section) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
-    button.disabled = busy || (Number(button.dataset.step) > 0 && !state?.paired)
+    button.disabled = busy || ((button.dataset.section === 'folders' || button.dataset.section === 'resources') && !state?.paired)
   }
-  byId('nav-label').textContent = dashboard ? 'Este computador' : 'Configuração'
-  byId('progress').textContent = dashboard ? 'Painel local' : `Etapa ${step + 1} de 4`
-  byId('wizard-footer').classList.toggle('hidden', dashboard)
-  byId('cloud-only').classList.toggle('hidden', dashboard)
-  byId('back').classList.toggle('hidden', dashboard || step === 0)
-  byId('next').textContent = step === 3 ? 'Autorizar este computador' : 'Continuar'
-  byId('next').disabled = busy || !state?.paired || (step === 3 && !byId('confirm').checked)
-  byId('cloud-only').disabled = busy || !state?.paired
-  for (const button of document.querySelectorAll('[data-folder], #check-access, #logout, #cancel-login, #d-check, #d-open-web, #d-update, #d-review, #d-grant')) {
-    button.disabled = busy
-  }
+  byId('page-title').textContent = TITLES[section]
 }
 
-function render(next) {
-  state = next
-  if (!initialized) {
-    initialized = true
-    if (state.setupReviewed && state.paired) step = 4
-  }
-  if (wantDashboard && state.setupReviewed) { step = 4; wantDashboard = false }
-  if (!state.paired) step = 0
-  byId('version').textContent = `App ${state.version || ''}`
-  byId('account-badge').classList.toggle('hidden', !state.paired)
-  byId('login').classList.toggle('hidden', state.paired)
-  byId('login').disabled = busy || state.deviceLogin?.waiting === true
-  byId('logout').classList.toggle('hidden', !state.paired)
-  byId('cancel-login').classList.toggle('hidden', !state.deviceLogin?.waiting)
-  byId('account-message').textContent = state.paired
-    ? 'Conta conectada. Agora escolha o que os bots poderão usar neste computador.'
-    : 'O navegador vai abrir para você entrar e autorizar este computador. Não precisa copiar nenhum código.'
-  byId('login-message').textContent = state.deviceLogin?.error ||
-    (state.deviceLogin?.waiting ? 'Conclua o login no navegador e volte para cá. Depois vamos escolher os acessos.' : '')
-  byId('browser').textContent = state.browser
-    ? `${state.browser} encontrado. Os perfis dos bots ficam separados do seu navegador pessoal.`
-    : 'Chrome/Edge não encontrado. Instale um deles para usar os sistemas no navegador local.'
-  for (const [id, key] of [['allow-shell', 'allowShell'], ['allow-screen', 'allowScreen'], ['allow-clipboard', 'allowClipboardRead']]) {
-    byId(id).checked = state[key] === true
-    byId(id).disabled = busy
-  }
-  renderDashboard(state)
-  const folders = byId('folders')
-  folders.replaceChildren()
-  if (!state.workspaces?.length) {
-    const empty = document.createElement('div')
-    empty.className = 'empty'
-    empty.textContent = 'Nenhuma pasta liberada. Você pode continuar usando só o navegador ou escolher uma pasta agora.'
-    folders.appendChild(empty)
-  }
-  for (const path of state.workspaces || []) {
-    const row = document.createElement('div')
-    row.className = 'folder'
-    const label = document.createElement('span')
-    label.textContent = path
-    const remove = document.createElement('button')
-    remove.type = 'button'
-    remove.textContent = 'Remover acesso'
-    remove.disabled = busy
-    remove.addEventListener('click', () => perform(() => desk.removeWorkspace(path), 'Acesso à pasta removido.'))
-    row.append(label, remove)
-    folders.appendChild(row)
-  }
-  const summary = byId('summary')
-  summary.replaceChildren()
-  const entries = [
-    `Navegador local: perfis separados por bot${state.browser ? ` (${state.browser})` : ' — falta instalar Chrome/Edge'}.`,
-    ...(state.workspaces?.length ? state.workspaces.map(path => `Pasta: ${path}`) : ['Arquivos: nenhuma pasta liberada.']),
-    `Terminal: ${state.allowShell ? 'permitido, sujeito às aprovações do chat' : 'desligado'}.`,
-    `Capturas da tela do PC: ${state.allowScreen ? 'permitidas' : 'desligadas'}.`,
-    `Leitura da área de transferência: ${state.allowClipboardRead ? 'permitida' : 'desligada'}.`,
-  ]
-  for (const text of entries) {
-    const item = document.createElement('li')
-    item.textContent = text
-    summary.appendChild(item)
-  }
-  showStep(step)
-}
-
-function renderDashboard(state) {
-  const granted = state.computerAccessGranted === true
-  byId('d-state').textContent = !granted
-    ? 'Somente nuvem — este PC não está autorizado'
-    : state.paused ? 'Pausado — bots usando a nuvem'
-    : state.status === 'connected' ? 'Conectado — bots podem usar este PC'
-    : state.serverMessage || 'Desconectado — tentando reconectar'
-  byId('d-cloud-notice').classList.toggle('hidden', granted)
-  byId('d-paused').checked = state.paused === true
-  byId('d-paused').disabled = busy || !granted
-  byId('d-autostart').checked = state.autoStart === true
-  byId('d-autostart').disabled = busy
-  for (const [id, key] of [['d-shell', 'allowShell'], ['d-screen', 'allowScreen'], ['d-clipboard', 'allowClipboardRead']]) {
-    byId(id).checked = state[key] === true
-    byId(id).disabled = busy
-  }
-  byId('d-update').textContent = state.updateReady ? 'Reiniciar para atualizar' : 'Procurar atualizações'
-  const system = byId('d-system')
-  system.replaceChildren()
-  for (const text of [
-    `Computador: ${state.machineName || '—'} (${state.platform || '—'})`,
-    `Navegador local: ${state.browser || 'Chrome/Edge não encontrado'}`,
-    `Conta: ${state.paired ? 'conectada' : 'não conectada'}`,
-    `App: versão ${state.version || '—'}`,
-  ]) {
-    const item = document.createElement('li')
-    item.textContent = text
-    system.appendChild(item)
-  }
-  const folders = byId('d-folders')
-  folders.replaceChildren()
-  if (!state.workspaces?.length) {
+function renderFolders(containerId, s, withOpen) {
+  const container = byId(containerId)
+  container.replaceChildren()
+  if (!s.workspaces?.length) {
     const empty = document.createElement('div')
     empty.className = 'empty'
     empty.textContent = 'Nenhuma pasta liberada. Os bots não acessam arquivos até você adicionar uma.'
-    folders.appendChild(empty)
+    container.appendChild(empty)
+    return
   }
-  for (const path of state.workspaces || []) {
+  for (const path of s.workspaces) {
     const row = document.createElement('div')
     row.className = 'folder'
     const label = document.createElement('span')
     label.textContent = path
     const actions = document.createElement('span')
     actions.className = 'row'
-    const open = document.createElement('button')
-    open.type = 'button'
-    open.className = 'secondary'
-    open.textContent = 'Abrir no explorador'
-    open.disabled = busy
-    open.addEventListener('click', () => perform(() => desk.openWorkspace(path), 'Pasta aberta no explorador.'))
+    if (withOpen) {
+      const open = document.createElement('button')
+      open.type = 'button'
+      open.className = 'secondary'
+      open.textContent = 'Abrir no explorador'
+      open.disabled = busy
+      open.addEventListener('click', () => perform(() => desk.openWorkspace(path), 'Pasta aberta no explorador.', true))
+      actions.appendChild(open)
+    }
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.className = 'secondary'
     remove.textContent = 'Revogar'
     remove.disabled = busy
-    remove.addEventListener('click', () => perform(() => desk.removeWorkspace(path), 'Acesso à pasta revogado.'))
-    actions.append(open, remove)
+    remove.addEventListener('click', () => perform(() => desk.removeWorkspace(path), 'Acesso à pasta revogado.', true))
+    actions.appendChild(remove)
     row.append(label, actions)
-    folders.appendChild(row)
+    container.appendChild(row)
   }
 }
 
-async function perform(action, success) {
+function render(next) {
+  state = next
+  const granted = state.computerAccessGranted === true
+  const st = statusOf(state)
+  byId('top-status').textContent = st.text
+  byId('top-dot').style.background = st.color
+  byId('side-status').textContent = st.text
+  byId('side-dot').style.background = st.color
+  byId('version').textContent = `App ${state.version || ''}`
+
+  byId('login-card').classList.toggle('hidden', state.paired)
+  byId('consent-card').classList.toggle('hidden', !state.paired || granted)
+  byId('authorized-view').classList.toggle('hidden', !granted)
+  byId('paused-banner').classList.toggle('hidden', !(granted && state.paused))
+  byId('server-banner').classList.toggle('hidden', !state.serverMessage)
+  if (state.serverMessage) byId('server-message').textContent = state.serverMessage
+  byId('authorize-btn').disabled = busy || !state.paired || !byId('confirm').checked
+
+  byId('account-badge').classList.toggle('hidden', !state.paired)
+  byId('login').classList.toggle('hidden', state.paired)
+  byId('login').disabled = busy || state.deviceLogin?.waiting === true
+  byId('ov-login').disabled = busy || state.deviceLogin?.waiting === true
+  byId('logout').classList.toggle('hidden', !state.paired)
+  byId('cancel-login').classList.toggle('hidden', !state.deviceLogin?.waiting)
+  byId('cancel-login-overview').classList.toggle('hidden', !state.deviceLogin?.waiting)
+  const loginMsg = state.deviceLogin?.error ||
+    (state.deviceLogin?.waiting ? 'Conclua o login no navegador e volte para cá. Depois autorize este computador na Visão geral.' : '')
+  byId('login-message').textContent = loginMsg
+  byId('login-message-account').textContent = loginMsg
+  byId('account-message').textContent = state.paired
+    ? 'Conta conectada. Os acessos deste computador são gerenciados nas seções Pastas liberadas e Recursos.'
+    : 'O navegador vai abrir para você entrar e autorizar este computador. Não precisa copiar nenhum código.'
+
+  byId('browser').textContent = state.browser
+    ? `${state.browser} encontrado. Os perfis dos bots ficam separados do seu navegador pessoal.`
+    : 'Chrome/Edge não encontrado. Instale um deles para usar os sistemas no navegador local.'
+
+  for (const [id, key] of [['allow-shell', 'allowShell'], ['allow-screen', 'allowScreen'], ['allow-clipboard', 'allowClipboardRead']]) {
+    byId(id).checked = state[key] === true
+    byId(id).disabled = busy
+  }
+  byId('d-paused').checked = state.paused === true
+  byId('d-paused').disabled = busy || !granted
+  byId('d-autostart').checked = state.autoStart === true
+  byId('d-autostart').disabled = busy
+  byId('d-update').textContent = state.updateReady ? 'Reiniciar para atualizar' : 'Procurar atualizações'
+
+  const system = byId('d-system')
+  system.replaceChildren()
+  for (const text of [
+    `Computador: ${state.machineName || '—'} (${state.platform || '—'})`,
+    `Conta: ${state.paired ? 'conectada' : 'não conectada'}`,
+    `Autorização do PC: ${granted ? 'autorizado' : 'somente nuvem'}`,
+    `Navegador local: ${state.browser || 'Chrome/Edge não encontrado'}`,
+  ]) {
+    const item = document.createElement('li')
+    item.textContent = text
+    system.appendChild(item)
+  }
+
+  renderFolders('folders', state, true)
+
+  const summary = byId('summary')
+  summary.replaceChildren()
+  for (const text of [
+    `Navegador local: perfis separados por bot${state.browser ? ` (${state.browser})` : ' — falta instalar Chrome/Edge'}.`,
+    ...(state.workspaces?.length ? state.workspaces.map(path => `Pasta: ${path}`) : ['Arquivos: nenhuma pasta liberada.']),
+    `Terminal: ${state.allowShell ? 'permitido, sujeito às aprovações do chat' : 'desligado'}.`,
+    `Capturas da tela do PC: ${state.allowScreen ? 'permitidas' : 'desligadas'}.`,
+    `Leitura da área de transferência: ${state.allowClipboardRead ? 'permitida' : 'desligada'}.`,
+  ]) {
+    const item = document.createElement('li')
+    item.textContent = text
+    summary.appendChild(item)
+  }
+  showSection(section)
+}
+
+async function perform(action, success, ok = false) {
   if (busy || !desk) return
   busy = true
   byId('confirm').checked = false
@@ -173,7 +160,7 @@ async function perform(action, success) {
   try {
     const next = await action()
     if (next) state = next
-    if (success) message(success)
+    if (success) message(success, false, ok)
   } catch (error) {
     message(error?.message || String(error), true)
   } finally {
@@ -182,63 +169,49 @@ async function perform(action, success) {
   }
 }
 
-byId('login').addEventListener('click', () => perform(() => desk.startLogin()))
+const login = () => perform(() => desk.startLogin())
+byId('login').addEventListener('click', login)
+byId('ov-login').addEventListener('click', login)
 byId('cancel-login').addEventListener('click', () => perform(() => desk.cancelLogin()))
+byId('cancel-login-overview').addEventListener('click', () => perform(() => desk.cancelLogin()))
 byId('logout').addEventListener('click', () => perform(() => desk.logout()))
-byId('back').addEventListener('click', () => showStep(Math.max(0, step - 1)))
-byId('confirm').addEventListener('change', () => showStep(step))
-byId('next').addEventListener('click', () => {
-  if (busy) return
-  if (step < 3) showStep(step + 1)
-  else if (step === 3 && byId('confirm').checked) {
-    wantDashboard = true
-    void perform(() => desk.completeSetup({ browserAccepted: true }), 'Este computador foi autorizado.')
-  }
+byId('confirm').addEventListener('change', () => { if (state) render(state) })
+byId('authorize-btn').addEventListener('click', () => {
+  if (!byId('confirm').checked) return
+  void perform(() => desk.completeSetup({ browserAccepted: true }), 'Este computador foi autorizado.', true)
 })
-byId('cloud-only').addEventListener('click', () => {
-  wantDashboard = true
-  void perform(() => desk.cloudOnly(), 'Somente nuvem. Você pode autorizar este PC quando quiser.')
+for (const button of document.querySelectorAll('.cloud-only-btn')) {
+  button.addEventListener('click', () => {
+    void perform(() => desk.cloudOnly(), 'Somente nuvem. Você pode autorizar este PC quando quiser.', true)
+  })
+}
+byId('resume-btn').addEventListener('click', () => {
+  const paused = false
+  void perform(() => desk.setPaused(paused), 'Uso deste PC retomado.', true)
 })
-byId('d-open-web').addEventListener('click', () => perform(() => desk.openWeb()))
-byId('d-review').addEventListener('click', () => showStep(1))
-byId('d-grant').addEventListener('click', () => showStep(1))
-byId('d-update').addEventListener('click', () => perform(() => desk.installUpdate()))
 byId('d-paused').addEventListener('change', () => {
   const paused = byId('d-paused').checked
-  void perform(() => desk.setPaused(paused), paused ? 'Computador pausado.' : 'Computador retomado.')
+  void perform(() => desk.setPaused(paused), paused ? 'Computador pausado — bots na nuvem.' : 'Computador retomado.', true)
 })
 byId('d-autostart').addEventListener('change', () => {
   const autoStart = byId('d-autostart').checked
-  void perform(() => desk.setAutostart(autoStart), 'Configuração salva.')
+  void perform(() => desk.setAutostart(autoStart), 'Configuração salva.', true)
 })
-for (const id of ['d-shell', 'd-screen', 'd-clipboard']) {
-  byId(id).addEventListener('change', () => {
-    const permissions = {
-      allowShell: byId('d-shell').checked,
-      allowScreen: byId('d-screen').checked,
-      allowClipboardRead: byId('d-clipboard').checked,
-    }
-    void perform(() => desk.saveComputerSettings(permissions), 'Recursos atualizados.')
-  })
-}
-byId('d-check').addEventListener('click', async () => {
-  if (busy || !desk) return
-  await perform(async () => {
-    const checked = await desk.checkAccess()
-    byId('d-verification').textContent = [
-      checked.paired ? '✓ Conta conectada' : '— Falta entrar na conta',
-      checked.browser ? `✓ ${checked.browser} encontrado` : '— Falta instalar Chrome/Edge para navegar',
-      ...checked.folders.map(folder => `${folder.ok ? '✓ Leitura disponível' : '— Sem acesso de leitura'}: ${folder.path}`),
-      'O teste não executa comandos, não escreve arquivos e não captura a tela.',
-    ].join('\n')
-    return null
+byId('d-open-web').addEventListener('click', () => perform(() => desk.openWeb()))
+byId('open-web-cloud').addEventListener('click', () => {
+  // Primeiro conclui a escolha "somente nuvem"; sem isso o openWeb apenas
+  // recarrega o painel local (setup ainda não revisado).
+  void perform(async () => {
+    await desk.cloudOnly()
+    return desk.openWeb()
   })
 })
-for (const button of document.querySelectorAll('[data-step]')) {
-  button.addEventListener('click', () => showStep(Number(button.dataset.step)))
+byId('d-update').addEventListener('click', () => perform(() => desk.installUpdate()))
+for (const button of document.querySelectorAll('[data-section]')) {
+  button.addEventListener('click', () => showSection(button.dataset.section))
 }
 for (const button of document.querySelectorAll('[data-folder]')) {
-  button.addEventListener('click', () => perform(() => desk.pickWorkspace(button.dataset.folder || undefined), 'Escolha de pasta atualizada.'))
+  button.addEventListener('click', () => perform(() => desk.pickWorkspace(button.dataset.folder || undefined), 'Escolha de pasta atualizada.', true))
 }
 for (const id of ['allow-shell', 'allow-screen', 'allow-clipboard']) {
   byId(id).addEventListener('change', () => {
@@ -248,7 +221,7 @@ for (const id of ['allow-shell', 'allow-screen', 'allow-clipboard']) {
       allowScreen: byId('allow-screen').checked,
       allowClipboardRead: byId('allow-clipboard').checked,
     }
-    void perform(() => desk.saveComputerSettings(permissions), 'Recursos escolhidos atualizados.')
+    void perform(() => desk.saveComputerSettings(permissions), 'Recursos atualizados.', true)
   })
 }
 byId('check-access').addEventListener('click', async () => {
