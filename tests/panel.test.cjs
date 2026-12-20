@@ -15,7 +15,8 @@ test('panel toggles capture checkbox values before perform re-renders', () => {
   assert.match(renderer, /const autoStart = byId\('d-autostart'\)\.checked/)
   assert.match(renderer, /desk\.setAutostart\(autoStart\)/)
   assert.doesNotMatch(renderer, /desk\.setAutostart\(byId/)
-  assert.doesNotMatch(renderer, /allowShell: byId\('d-shell'\)\.checked,[\s\S]{0,40}perform/)
+  assert.match(renderer, /allowShell: byId\('allow-shell'\)\.checked/)
+  assert.match(renderer, /desk\.saveComputerSettings\(permissions\)/)
 })
 
 test('hidden autostart keeps the panel window hidden', () => {

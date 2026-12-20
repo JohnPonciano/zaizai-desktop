@@ -10,16 +10,20 @@ só muda onde o navegador mora. Isso resolve sites que bloqueiam IP de servidor
 
 ## Primeiro acesso e autorização do computador (0.2.1+)
 
-Entrar na conta não libera o PC. O app apresenta quatro etapas locais: conta,
-pastas escolhidas no seletor do sistema, recursos opcionais e resumo com
-confirmação explícita. Instalações antigas também passam por essa revisão,
-sem apagar as pastas já escolhidas. O terminal continua desligado por padrão.
+Entrar na conta não libera o PC. O app local usa o mesmo shell visual do
+ZaiZai principal (sidebar, topbar e status sempre visíveis: conectado neste
+PC, pausado ou somente nuvem) e organiza tudo em seções locais — Visão
+geral, Pastas liberadas, Recursos e Sua conta — sem wizard de avançar/voltar.
+A autorização é um ato explícito na Visão geral (caixa de confirmação +
+**Autorizar este computador**); **Usar somente a nuvem** revoga na hora.
+Instalações antigas passam pela mesma revisão, sem apagar as pastas já
+escolhidas. O terminal continua desligado por padrão.
 
-Até concluir, a conexão de comandos do PC não é iniciada. **Usar somente a
-nuvem** mantém os recursos locais bloqueados. Depois disso, a janela principal
-é o **Painel deste computador** (status, pastas, recursos, sistema, pausa e
-iniciar com o sistema) — a web só abre pelo botão "Abrir o ZaiZai".
-Páginas web e iframes não podem alterar essas permissões por IPC.
+Até autorizar, a conexão de comandos do PC não é iniciada. Pausar é visível
+no topo e na Visão geral, com botão de retomada em um clique — nada de
+causa silenciosa de "o bot não abriu meu navegador". A web abre só pelo
+botão **Abrir o ZaiZai**. Páginas web e iframes não podem alterar essas
+permissões por IPC.
 
 O teste de acessos verifica leitura das pastas escolhidas e a presença de
 Chrome/Edge; não executa comandos, não grava arquivos nem captura a tela.

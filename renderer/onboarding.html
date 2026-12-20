@@ -6,218 +6,232 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>ZaiZai — este computador</title>
   <style>
-    /* Mesmos tokens do app principal: preto puro, cinzas neutros, acento branco. */
+    /* Espelho fiel do app principal: preto puro, cinzas neutros, acento branco. */
     :root {
       color-scheme: dark;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
       color: #ececec; background: #000;
-      --surface: #0d0d0d; --raised: #161616; --hover: #1f1f1f;
+      --bg: #000; --surface: #0d0d0d; --raised: #161616; --hover: #1f1f1f;
       --line: #222; --line-strong: #333;
-      --muted: #8b8b8b; --faint: #5c5c5c;
+      --text: #ececec; --muted: #8b8b8b; --faint: #5c5c5c;
+      --radius: 24px;
+      font-synthesis: none; -webkit-font-smoothing: antialiased;
     }
-    * { box-sizing: border-box; } body { margin: 0; background: #000; }
-    button, input { font: inherit; }
-    .layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
-    aside { padding: 18px 12px 14px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 26px; }
-    .brand { display: flex; align-items: center; gap: 11px; padding-left: 8px; min-height: 44px; }
-    .brand strong { display: block; font-size: 1.05rem; letter-spacing: -.01em; }
-    .brand small { display: block; margin-top: 3px; color: var(--muted); font-size: .72rem; }
-    .mark { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #000; font-weight: 800; font-size: 15px; flex: 0 0 auto; }
-    nav { display: grid; gap: 2px; }
-    .workspace-label { padding: 0 12px 8px; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
-    nav button { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 0; border-radius: 999px; background: transparent; text-align: left; color: #b4b4b4; font-size: .9rem; font-weight: 500; }
-    nav button:hover { background: var(--hover); color: #ececec; }
-    nav button[aria-current="step"] { color: #ececec; background: var(--raised); }
-    nav button:disabled { opacity: .45; }
-    aside .foot { margin-top: auto; padding: 10px 12px; color: var(--muted); font-size: .8rem; line-height: 1.6; }
-    main { padding: 30px clamp(22px, 4vw, 56px) 40px; max-width: 980px; width: 100%; margin: 0 auto; }
-    .eyebrow { color: var(--faint); text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; font-weight: 600; }
-    h1 { font-size: 1.65rem; letter-spacing: -.035em; font-weight: 600; margin: 14px 0 8px; }
-    h2 { font-size: .95rem; font-weight: 600; margin: 0 0 10px; }
-    p { color: var(--muted); line-height: 1.6; font-size: .875rem; margin: 0 0 16px; }
-    strong { color: #ececec; }
-    .card { border: 1px solid var(--line); border-radius: 24px; padding: 24px; margin-top: 16px; background: var(--surface); }
-    .card.raised { background: var(--raised); }
-    .notice { border: 1px solid var(--line); border-left: 3px solid #fff; padding: 14px 18px; background: var(--surface); border-radius: 14px; margin-top: 16px; }
-    .notice p { margin: 0; font-size: .85rem; }
-    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    button { cursor: pointer; }
-    button:disabled { opacity: .45; cursor: default; }
+    * { box-sizing: border-box; } body { margin: 0; background: var(--bg); min-width: 310px; }
+    button, input { font: inherit; } button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .45; }
     button:focus-visible, input:focus-visible { outline: 2px solid #ffffff99; outline-offset: 2px; }
+    ::selection { background: #ffffff33; }
+    h1, h2, p { margin: 0; }
     .primary, .secondary, .text-button {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       border-radius: 999px; font-size: .875rem; font-weight: 600; padding: 10px 18px;
+      transition: background .15s, border-color .15s, color .15s;
     }
     .primary { background: #fff; color: #000; border: 1px solid transparent; }
     .primary:hover:enabled { background: #d9d9d9; }
-    .secondary { background: transparent; border: 1px solid var(--line-strong); color: #ececec; }
+    .secondary { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
     .secondary:hover:enabled { background: var(--hover); }
     .text-button { background: transparent; border: 0; color: var(--muted); padding: 7px 10px; font-weight: 400; }
-    .text-button:hover:enabled { color: #ececec; }
-    .badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; font-size: .72rem; font-weight: 500; }
-    .badge span { display: block; width: 6px; height: 6px; border-radius: 50%; background: #4ade80; }
-    .folder { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
-    .folder span { overflow-wrap: anywhere; } .folder .secondary { font-size: .75rem; padding: 6px 12px; }
-    .folder .row { flex-shrink: 0; }
-    .empty { padding: 12px 0 4px; color: var(--muted); font-size: .85rem; line-height: 1.65; }
-    .option { display: flex; align-items: flex-start; gap: 13px; padding: 16px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-    .option:last-child { border-bottom: 0; }
+    .text-button:hover:enabled { color: var(--text); }
+    .workspace { display: grid; grid-template-columns: 252px minmax(0, 1fr); height: 100dvh; background: var(--bg); }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 12px 14px; display: flex; flex-direction: column; gap: 30px; min-height: 0; overflow-y: auto; }
+    .brand { display: flex; gap: 11px; align-items: center; min-height: 44px; padding-left: 8px; }
+    .mark { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #000; font-weight: 800; font-size: 15px; flex: 0 0 auto; }
+    .brand strong { display: block; font-size: 1.05rem; line-height: 1.15; letter-spacing: -.01em; }
+    .brand small { display: block; margin-top: 3px; color: var(--muted); font-size: .72rem; }
+    .sidebar nav { display: grid; gap: 2px; }
+    .workspace-label { padding: 0 12px 8px; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+    .nav-link { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 0; border-radius: 999px; background: transparent; text-align: left; color: #b4b4b4; font-size: .9rem; font-weight: 500; width: 100%; }
+    .nav-link:hover { background: var(--hover); color: var(--text); }
+    .nav-link[aria-current="page"] { color: var(--text); background: var(--raised); }
+    .nav-link:disabled { opacity: .45; }
+    .sidebar-bottom { margin-top: auto; display: grid; gap: 10px; }
+    .side-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; padding: 10px 12px; }
+    .main { min-height: 0; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; padding: 14px 28px; min-height: 60px; font-weight: 600; font-size: .95rem; }
+    .data-label { display: flex; align-items: center; gap: 7px; padding: 5px 11px; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; font-size: .72rem; font-weight: 500; white-space: nowrap; }
+    .data-label span { display: block; width: 6px; height: 6px; border-radius: 50%; background: #4ade80; flex: 0 0 auto; }
+    .scroll { min-height: 0; flex: 1; overflow-y: auto; }
+    .inner { width: min(100%, 800px); margin: 0 auto; padding: 22px 24px 34px; }
+    .inner h1 { font-size: clamp(1.45rem, 2.6vw, 2rem); letter-spacing: -.04em; font-weight: 600; margin: 2px 0 8px; }
+    .inner > p.lead { color: var(--muted); line-height: 1.6; font-size: .92rem; margin-bottom: 18px; }
+    h2 { font-size: .95rem; font-weight: 600; margin: 0 0 10px; }
+    p { color: var(--muted); line-height: 1.6; font-size: .875rem; }
+    strong { color: var(--text); }
+    ul { color: var(--muted); font-size: .875rem; line-height: 1.9; padding-left: 20px; margin: 6px 0 0; }
+    .card { width: 100%; padding: 24px; border: 1px solid var(--line); border-radius: 28px; background: var(--surface); margin-top: 16px; }
+    .card > p { margin-bottom: 14px; }
+    .banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid #4a3a14; background: #1c1607; color: #f0d48a; border-radius: 14px; font-size: .86rem; margin-top: 16px; }
+    .banner p { color: inherit; margin: 0; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .folder { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: .87rem; }
+    .folder:last-child { border-bottom: 0; }
+    .folder span { overflow-wrap: anywhere; }
+    .folder .secondary { font-size: .75rem; padding: 6px 12px; }
+    .empty { padding: 12px 0 2px; color: var(--muted); font-size: .87rem; line-height: 1.65; }
+    .option { display: flex; align-items: flex-start; gap: 13px; padding: 15px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .option:last-child { border-bottom: 0; padding-bottom: 0; }
     .option input { width: 19px; height: 19px; accent-color: #fff; flex-shrink: 0; margin-top: 2px; }
     .option small { display: block; color: var(--muted); line-height: 1.6; margin-top: 5px; font-size: .8rem; }
     .option strong { font-size: .9rem; }
     .option input:disabled + span { opacity: .5; }
     .muted { color: var(--muted); font-size: .8rem; }
     .hidden { display: none !important; }
-    footer { display: flex; justify-content: space-between; gap: 15px; padding-top: 22px; margin-top: 22px; border-top: 1px solid var(--line); }
-    #status { min-height: 20px; font-size: .85rem; color: var(--muted); margin: 14px 0 0; }
-    #status.error { color: #ff8a98; }
-    #verification, #d-verification { font-size: .82rem; color: var(--muted); line-height: 1.8; white-space: pre-line; margin-top: 12px; }
-    ul { color: var(--muted); font-size: .875rem; line-height: 1.9; padding-left: 20px; margin: 6px 0 0; }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    #status { min-height: 20px; font-size: .85rem; color: var(--muted); margin: 16px 0 0; }
+    #status.error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid #4a1d24; background: #1c0b0e; color: #ff8a98; border-radius: 14px; }
+    #verification { font-size: .82rem; color: var(--muted); line-height: 1.8; white-space: pre-line; margin-top: 12px; }
+    .feedback-ok { color: #86e3b1 !important; }
     @media (max-width: 760px) {
-      .layout { grid-template-columns: 1fr; }
-      aside { gap: 12px; } nav { display: flex; flex-wrap: wrap; } nav button { font-size: .78rem; padding: 7px 10px; }
-      aside .foot { display: none; } .grid2 { grid-template-columns: 1fr; } main { padding: 22px 18px 34px; }
+      .workspace { grid-template-columns: 1fr; }
+      .sidebar { gap: 10px; padding: 12px; }
+      .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; }
+      .nav-link { width: auto; font-size: .8rem; padding: 8px 12px; }
+      .sidebar-bottom { display: none; }
+      .topbar { padding: 12px 18px; } .inner { padding: 18px 16px 30px; } .card { padding: 20px; border-radius: 22px; }
     }
   </style>
 </head>
 <body>
-<div class="layout">
-  <aside>
+<div class="workspace">
+  <aside class="sidebar">
     <div class="brand">
       <span class="mark">Z</span>
       <span><strong>ZaiZai</strong><small>este computador</small></span>
     </div>
-    <nav aria-label="Etapas e painel">
-      <div class="workspace-label" id="nav-label">Configuração</div>
-      <button type="button" data-step="4">Painel</button>
-      <button type="button" data-step="0">Sua conta</button>
-      <button type="button" data-step="1">Pastas liberadas</button>
-      <button type="button" data-step="2">Recursos do PC</button>
-      <button type="button" data-step="3">Conferir e autorizar</button>
+    <nav aria-label="Seções deste computador">
+      <div class="workspace-label">Neste computador</div>
+      <button type="button" class="nav-link" data-section="overview" aria-current="page">Visão geral</button>
+      <button type="button" class="nav-link" data-section="folders">Pastas liberadas</button>
+      <button type="button" class="nav-link" data-section="resources">Recursos</button>
+      <button type="button" class="nav-link" data-section="account">Sua conta</button>
     </nav>
-    <div class="foot">Nada no PC é liberado só por entrar na conta. Você escolhe os acessos e pode revogá-los aqui a qualquer momento.<br><br><span id="version"></span></div>
+    <div class="sidebar-bottom">
+      <div class="side-status"><span id="side-dot" style="width:6px;height:6px;border-radius:50%;background:#8b8b8b;display:block"></span><span id="side-status">Verificando…</span></div>
+      <div class="side-status" style="padding-top:0"><span id="version"></span></div>
+    </div>
   </aside>
-  <main>
-    <div class="eyebrow" id="progress">Etapa 1 de 4</div>
 
-    <section data-panel="dashboard" class="hidden">
-      <h1>Este computador</h1>
-      <p>O painel local do ZaiZai: status, pastas liberadas e recursos que os seus bots podem usar aqui. As conversas continuam na web.</p>
-      <div class="row"><span class="badge"><span></span><b id="d-state">Verificando…</b></span></div>
+  <div class="main">
+    <div class="topbar">
+      <span id="page-title">Visão geral</span>
+      <span class="data-label"><span id="top-dot"></span><b id="top-status" style="font-weight:500">Verificando…</b></span>
+    </div>
+    <div class="scroll">
+      <div class="inner">
+        <p id="status" role="status" aria-live="polite"></p>
 
-      <div class="notice hidden" id="d-cloud-notice">
-        <p><strong>Somente nuvem.</strong> Este computador não está autorizado: os bots não usam seus arquivos nem seu navegador local.</p>
-        <div class="row" style="margin-top:12px"><button id="d-grant" type="button" class="primary">Autorizar este computador</button></div>
-      </div>
+        <section data-panel="overview">
+          <h1>Visão geral</h1>
+          <p class="lead">Este é o app do ZaiZai neste computador. As conversas ficam na sua conta; o trabalho local roda aqui, só nos acessos que você liberar.</p>
 
-      <div class="grid2">
-        <div class="card">
-          <h2>Pastas liberadas</h2>
-          <div id="d-folders"></div>
-          <div class="row" style="margin-top:14px">
-            <button type="button" class="secondary" data-folder="documents">Adicionar Documentos…</button>
-            <button type="button" class="secondary" data-folder="">Outra pasta…</button>
+          <div class="banner hidden" id="paused-banner">
+            <p><strong style="color:inherit">Este computador está pausado.</strong> Os bots estão usando a nuvem e nada roda aqui.</p>
+            <button id="resume-btn" type="button" class="primary">Retomar uso neste PC</button>
           </div>
-        </div>
-        <div class="card">
-          <h2>Recursos</h2>
-          <label class="option"><input id="d-paused" type="checkbox" /><span><strong>Pausar este computador</strong><small>Os bots voltam para a nuvem até você retomar.</small></span></label>
-          <label class="option"><input id="d-autostart" type="checkbox" /><span><strong>Iniciar com o sistema</strong><small>Abre minimizado na bandeja ao ligar o PC.</small></span></label>
-          <label class="option"><input id="d-shell" type="checkbox" /><span><strong>Terminal · avançado</strong><small>Desligado por padrão; escrita/comandos seguem as aprovações do chat.</small></span></label>
-          <label class="option"><input id="d-screen" type="checkbox" /><span><strong>Capturas da tela do PC</strong><small>Pode conter informações de outros programas.</small></span></label>
-          <label class="option"><input id="d-clipboard" type="checkbox" /><span><strong>Ler a área de transferência</strong><small>Permite ler o texto copiado. Pode conter dados sensíveis.</small></span></label>
-        </div>
-      </div>
 
-      <div class="card">
-        <h2>Sistema</h2>
-        <ul id="d-system"></ul>
-        <div class="row" style="margin-top:16px">
-          <button id="d-open-web" type="button" class="primary">Abrir o ZaiZai</button>
-          <button id="d-check" type="button" class="secondary">Verificar acessos</button>
-          <button id="d-update" type="button" class="secondary">Procurar atualizações</button>
-          <button id="d-review" type="button" class="secondary">Revisar acessos…</button>
-        </div>
-        <div id="d-verification" role="status"></div>
-      </div>
-      <p class="muted" style="margin-top:16px">O app opera o navegador local, arquivos das pastas liberadas e ferramentas do sistema. <strong>Ainda não é controle visual completo de qualquer programa do Windows.</strong></p>
-    </section>
+          <div class="card hidden" id="login-card">
+            <h2>Conecte sua conta</h2>
+            <p>Entre com a sua conta ZaiZai. O navegador abre para login e autorização — sem copiar código nenhum. Entrar <strong>não</strong> libera este PC sozinho: a autorização é o passo seguinte, logo abaixo.</p>
+            <div class="row">
+              <button id="ov-login" type="button" class="primary">Entrar com a minha conta</button>
+              <button id="cancel-login-overview" type="button" class="secondary hidden">Cancelar login</button>
+            </div>
+            <p id="login-message" role="status" style="margin-top:12px"></p>
+          </div>
 
-    <section data-panel="0">
-      <h1>Vamos preparar este computador.</h1>
-      <p>Conecte sua conta e escolha onde os seus bots poderão trabalhar. Suas conversas continuam na nuvem; os recursos autorizados rodam neste PC.</p>
-      <div class="card">
-        <h2>1. Entre na sua conta ZaiZai</h2>
-        <p id="account-message">O navegador vai abrir para você entrar e autorizar este computador. Não precisa copiar nenhum código.</p>
-        <span id="account-badge" class="badge hidden"><span></span>Conta conectada</span>
-        <div class="row">
-          <button id="login" type="button" class="primary">Entrar com a minha conta</button>
-          <button id="cancel-login" type="button" class="secondary hidden">Cancelar login</button>
-        </div>
-        <p id="login-message" role="status"></p>
-        <button id="logout" type="button" class="text-button hidden">Sair desta conta</button>
-      </div>
-      <div class="card">
-        <h2>O que ele consegue fazer hoje</h2>
-        <ul>
-          <li>Navegar no Chrome/Edge local e acessar sistemas da sua rede.</li>
-          <li>Ler, procurar e criar arquivos nas pastas que você liberar.</li>
-          <li>Abrir arquivos/programas e usar terminal, quando permitido e aprovado.</li>
-        </ul>
-        <div class="notice"><p><strong>Ainda não é controle visual completo do Windows.</strong> O app não opera qualquer programa por mouse e teclado. Autorizar capturas não adiciona esse controle.</p></div>
-      </div>
-    </section>
+          <div class="card hidden" id="consent-card">
+            <h2>Autorizar este computador</h2>
+            <p>Escolha as pastas e os recursos nas seções ao lado e confirme aqui. Nada é liberado no disco inteiro — só o que você selecionar.</p>
+            <label class="option"><input id="confirm" type="checkbox" /><span><strong>Autorizo o navegador local dos meus bots e os recursos selecionados.</strong><small>Posso pausar a qualquer momento pela bandeja ou revogar a autorização aqui mesmo.</small></span></label>
+            <div class="row" style="margin-top:16px">
+              <button id="authorize-btn" type="button" class="primary" disabled>Autorizar este computador</button>
+              <button type="button" class="secondary cloud-only-btn">Usar somente a nuvem</button>
+            </div>
+          </div>
 
-    <section data-panel="1" class="hidden">
-      <h1>Onde seus bots podem trabalhar?</h1>
-      <p>Escolha pastas específicas. Não há varredura do disco inteiro, e nenhuma pasta é liberada automaticamente.</p>
-      <div class="card">
-        <h2>Escolher uma pasta</h2>
-        <div class="row">
-          <button type="button" class="secondary" data-folder="documents">Documentos…</button>
-          <button type="button" class="secondary" data-folder="downloads">Downloads…</button>
-          <button type="button" class="secondary" data-folder="desktop">Área de Trabalho…</button>
-          <button type="button" class="secondary" data-folder="">Outra pasta…</button>
-        </div>
-        <p class="muted">Cada botão abre o seletor do sistema. Só a pasta que você confirmar será adicionada.</p>
-        <div id="folders"></div>
-      </div>
-      <div class="notice"><p>Os bots poderão ler e procurar arquivos nessas pastas. Liberar uma pasta <strong>não aprova uma tarefa de alteração</strong>: escrita e comandos continuam seguindo as aprovações do chat.</p></div>
-    </section>
+          <div class="hidden" id="authorized-view">
+            <div class="card">
+              <h2>Este computador está autorizado</h2>
+              <ul id="summary"></ul>
+              <div class="row" style="margin-top:16px">
+                <button id="d-open-web" type="button" class="primary">Abrir o ZaiZai</button>
+                <button id="check-access" type="button" class="secondary">Verificar acessos</button>
+                <button type="button" class="secondary cloud-only-btn">Usar somente a nuvem</button>
+              </div>
+              <div id="verification" role="status"></div>
+            </div>
+            <div class="card">
+              <h2>Uso deste PC</h2>
+              <label class="option"><input id="d-paused" type="checkbox" /><span><strong>Pausar este computador</strong><small>Os bots voltam para a nuvem até você retomar.</small></span></label>
+              <label class="option"><input id="d-autostart" type="checkbox" /><span><strong>Iniciar com o sistema</strong><small>Abre minimizado na bandeja ao ligar o PC.</small></span></label>
+            </div>
+          </div>
+        </section>
 
-    <section data-panel="2" class="hidden">
-      <h1>Escolha os recursos adicionais.</h1>
-      <p>Todos são opcionais. Ative só o que fizer sentido para o trabalho que você quer delegar.</p>
-      <div class="card">
-        <h2>Navegador e sistemas da sua rede</h2>
-        <p id="browser">Verificando Chrome/Edge…</p>
-        <p class="muted">Cada bot usa um perfil separado. Entre nos seus sistemas pelo navegador do bot; o app não importa o perfil principal do seu Chrome.</p>
-        <label class="option"><input id="allow-clipboard" type="checkbox" /><span><strong>Ler a área de transferência</strong><small>Permite ler o texto que você copiou. Pode conter informações sensíveis.</small></span></label>
-        <label class="option"><input id="allow-screen" type="checkbox" /><span><strong>Autorizar capturas da tela do PC</strong><small>A tela inteira pode conter informações de outros programas. Não permite controlar visualmente esses programas.</small></span></label>
-        <label class="option"><input id="allow-shell" type="checkbox" /><span><strong>Permitir terminal · avançado</strong><small>Desligado por padrão. Comandos podem alterar o computador e precisam seguir a aprovação do chat. A pasta de trabalho não é uma sandbox para comandos.</small></span></label>
-      </div>
-    </section>
+        <section data-panel="folders" class="hidden">
+          <h1>Pastas liberadas</h1>
+          <p class="lead">Só estas pastas podem ser lidas e usadas pelos bots. Nada fora delas é acessível, nem com atalhos ou links simbólicos. Você pode revogar qualquer pasta a qualquer momento.</p>
+          <div class="card">
+            <h2>Adicionar pasta</h2>
+            <div class="row">
+              <button type="button" class="secondary" data-folder="documents">Documentos…</button>
+              <button type="button" class="secondary" data-folder="downloads">Downloads…</button>
+              <button type="button" class="secondary" data-folder="desktop">Área de Trabalho…</button>
+              <button type="button" class="secondary" data-folder="">Outra pasta…</button>
+            </div>
+            <p class="muted" style="margin-top:10px">Cada botão abre o seletor do sistema. Só a pasta confirmada é adicionada.</p>
+            <div id="folders"></div>
+          </div>
+        </section>
 
-    <section data-panel="3" class="hidden">
-      <h1>Confira antes de autorizar.</h1>
-      <p>Você poderá mudar esses acessos pelo <strong>Painel deste computador</strong> ou pela bandeja, mesmo depois de entrar.</p>
-      <div class="card">
-        <h2>Resumo dos acessos</h2>
-        <ul id="summary"></ul>
-        <button id="check-access" type="button" class="secondary" style="margin-top:14px">Verificar os acessos escolhidos</button>
-        <div id="verification" role="status"></div>
-        <label class="option"><input id="confirm" type="checkbox" /><span><strong>Autorizo o navegador local dos meus bots e os recursos selecionados acima.</strong><small>Não estou dando acesso irrestrito ao PC. Posso pausar o uso pela bandeja ou voltar aqui e escolher somente a nuvem.</small></span></label>
-      </div>
-    </section>
+        <section data-panel="resources" class="hidden">
+          <h1>Recursos</h1>
+          <p class="lead">O que os bots podem usar além do navegador. Tudo opcional, tudo reversível aqui.</p>
+          <div class="card">
+            <h2>Navegador e sistemas da sua rede</h2>
+            <p id="browser">Verificando Chrome/Edge…</p>
+            <p class="muted">Cada bot usa um perfil separado no navegador instalado. Entre nos seus sistemas pelo perfil do bot; o app não importa o seu perfil pessoal do Chrome.</p>
+            <label class="option"><input id="allow-clipboard" type="checkbox" /><span><strong>Ler a área de transferência</strong><small>Permite ler o texto que você copiou. Pode conter informações sensíveis.</small></span></label>
+            <label class="option"><input id="allow-screen" type="checkbox" /><span><strong>Autorizar capturas da tela do PC</strong><small>A tela inteira pode conter informações de outros programas. Não permite controlar visualmente esses programas.</small></span></label>
+            <label class="option"><input id="allow-shell" type="checkbox" /><span><strong>Permitir terminal · avançado</strong><small>Desligado por padrão. Comandos podem alterar o computador e seguem a aprovação do chat. A pasta de trabalho não é uma sandbox para comandos.</small></span></label>
+          </div>
+          <div class="card">
+            <h2>O que o app faz hoje</h2>
+            <ul>
+              <li>Navega no Chrome/Edge local e acessa sistemas da sua rede.</li>
+              <li>Lê, procura e cria arquivos nas pastas liberadas.</li>
+              <li>Abre arquivos/programas e usa terminal, quando permitido e aprovado.</li>
+            </ul>
+            <p style="margin-top:12px"><strong>Ainda não é controle visual completo do Windows.</strong> O app não opera qualquer programa por mouse e teclado — autorizar capturas não adiciona esse controle.</p>
+          </div>
+        </section>
 
-    <p id="status" role="status" aria-live="polite"></p>
-    <footer id="wizard-footer">
-      <button id="back" type="button" class="secondary hidden">Voltar</button>
-      <button id="next" type="button" class="primary" disabled>Continuar</button>
-    </footer>
-    <button id="cloud-only" type="button" class="text-button" disabled>Usar somente a nuvem, sem liberar este PC</button>
-  </main>
+        <section data-panel="account" class="hidden">
+          <h1>Sua conta</h1>
+          <p class="lead">A conta conectada e os dados deste computador.</p>
+          <div class="card">
+            <h2>Conta ZaiZai</h2>
+            <p id="account-message">O navegador vai abrir para você entrar e autorizar este computador. Não precisa copiar nenhum código.</p>
+            <span id="account-badge" class="data-label hidden"><span></span>Conta conectada</span>
+            <div class="row" style="margin-top:14px">
+              <button id="login" type="button" class="primary">Entrar com a minha conta</button>
+              <button id="cancel-login" type="button" class="secondary hidden">Cancelar login</button>
+              <button id="logout" type="button" class="secondary hidden">Sair desta conta</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Sistema</h2>
+            <ul id="d-system"></ul>
+            <div class="row" style="margin-top:16px">
+              <button id="d-update" type="button" class="secondary">Procurar atualizações</button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
 </div>
 <script src="onboarding.js"></script>
 </body>
