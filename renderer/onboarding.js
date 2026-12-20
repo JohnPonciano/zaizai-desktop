@@ -99,6 +99,7 @@ function render(next) {
   const loginMsg = state.deviceLogin?.error ||
     (state.deviceLogin?.waiting ? 'Conclua o login no navegador e volte para cá. Depois autorize este computador na Visão geral.' : '')
   byId('login-message').textContent = loginMsg
+  byId('login-message-account').textContent = loginMsg
   byId('account-message').textContent = state.paired
     ? 'Conta conectada. Os acessos deste computador são gerenciados nas seções Pastas liberadas e Recursos.'
     : 'O navegador vai abrir para você entrar e autorizar este computador. Não precisa copiar nenhum código.'
@@ -195,6 +196,7 @@ byId('d-autostart').addEventListener('change', () => {
   void perform(() => desk.setAutostart(autoStart), 'Configuração salva.', true)
 })
 byId('d-open-web').addEventListener('click', () => perform(() => desk.openWeb()))
+byId('open-web-cloud').addEventListener('click', () => perform(() => desk.openWeb()))
 byId('d-update').addEventListener('click', () => perform(() => desk.installUpdate()))
 for (const button of document.querySelectorAll('[data-section]')) {
   button.addEventListener('click', () => showSection(button.dataset.section))

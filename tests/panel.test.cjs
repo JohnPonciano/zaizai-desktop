@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const renderer = readFileSync(join(__dirname, '..', 'renderer', 'onboarding.js'), 'utf8')
+const rendererHtml = readFileSync(join(__dirname, '..', 'renderer', 'onboarding.html'), 'utf8')
 const main = readFileSync(join(__dirname, '..', 'src', 'main.ts'), 'utf8')
 
 test('panel toggles capture checkbox values before perform re-renders', () => {
@@ -17,6 +18,21 @@ test('panel toggles capture checkbox values before perform re-renders', () => {
   assert.doesNotMatch(renderer, /desk\.setAutostart\(byId/)
   assert.match(renderer, /allowShell: byId\('allow-shell'\)\.checked/)
   assert.match(renderer, /desk\.saveComputerSettings\(permissions\)/)
+})
+
+test('web launcher stays available outside the authorization-gated view', () => {
+  assert.match(rendererHtml, /id="open-web-cloud"/)
+  assert.match(renderer, /byId\('open-web-cloud'\)\.addEventListener\('click'/)
+  // O botão fora da autorização fica dentro do consent-card, não do authorized-view.
+  const consent = rendererHtml.indexOf('id="consent-card"')
+  const authorized = rendererHtml.indexOf('id="authorized-view"')
+  const cloudButton = rendererHtml.indexOf('id="open-web-cloud"')
+  assert.ok(consent > -1 && authorized > consent && cloudButton > consent && cloudButton < authorized)
+})
+
+test('login feedback is rendered in the account section too', () => {
+  assert.match(rendererHtml, /id="login-message-account"/)
+  assert.match(renderer, /byId\('login-message-account'\)\.textContent = loginMsg/)
 })
 
 test('hidden autostart keeps the panel window hidden', () => {
