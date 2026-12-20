@@ -134,9 +134,9 @@ async function logout(): Promise<Dict> {
   return appState()
 }
 
-function showPairing(): void {
+function showPairing(announce = true): void {
   if (!window) return
-  window.show()
+  if (announce) window.show()
   void window.loadFile(join(__dirname, '..', 'renderer', 'onboarding.html'))
 }
 
@@ -337,10 +337,12 @@ function createWindow(): void {
     }
   })
   window.on('closed', () => { window = null })
-  if (process.argv.includes('--hidden')) window.hide()
+  const hiddenStart = process.argv.includes('--hidden')
+  if (hiddenStart) window.hide()
   // A janela principal é o painel local deste computador; a web abre pelo
   // botão "Abrir o ZaiZai" do painel, da bandeja ou do menu — não é um PWA.
-  showPairing()
+  // No início automático (--hidden) o painel carrega sem aparecer.
+  showPairing(!hiddenStart)
 }
 
 function createTray(): void {
@@ -552,8 +554,8 @@ function appMenu(): Menu {
       label: 'Arquivo',
       submenu: [
         { label: 'Recarregar', accelerator: 'CmdOrCtrl+R', click: () => window?.reload() },
-        { label: 'Painel deste computador', click: showPairing },
-        { label: 'Acessos deste computador…', click: showPairing },
+        { label: 'Painel deste computador', click: () => showPairing() },
+        { label: 'Acessos deste computador…', click: () => showPairing() },
         { label: 'Abrir o ZaiZai', click: () => { window?.show(); void loadWebWithSession() } },
         { type: 'separator' },
         { label: 'Sair', accelerator: 'CmdOrCtrl+Q', click: () => { quitting = true; app.quit() } },

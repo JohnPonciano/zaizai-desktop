@@ -204,18 +204,21 @@ byId('d-review').addEventListener('click', () => showStep(1))
 byId('d-grant').addEventListener('click', () => showStep(1))
 byId('d-update').addEventListener('click', () => perform(() => desk.installUpdate()))
 byId('d-paused').addEventListener('change', () => {
-  void perform(() => desk.setPaused(byId('d-paused').checked), byId('d-paused').checked ? 'Computador pausado.' : 'Computador retomado.')
+  const paused = byId('d-paused').checked
+  void perform(() => desk.setPaused(paused), paused ? 'Computador pausado.' : 'Computador retomado.')
 })
 byId('d-autostart').addEventListener('change', () => {
-  void perform(() => desk.setAutostart(byId('d-autostart').checked), 'Configuração salva.')
+  const autoStart = byId('d-autostart').checked
+  void perform(() => desk.setAutostart(autoStart), 'Configuração salva.')
 })
 for (const id of ['d-shell', 'd-screen', 'd-clipboard']) {
   byId(id).addEventListener('change', () => {
-    void perform(() => desk.saveComputerSettings({
+    const permissions = {
       allowShell: byId('d-shell').checked,
       allowScreen: byId('d-screen').checked,
       allowClipboardRead: byId('d-clipboard').checked,
-    }), 'Recursos atualizados.')
+    }
+    void perform(() => desk.saveComputerSettings(permissions), 'Recursos atualizados.')
   })
 }
 byId('d-check').addEventListener('click', async () => {
@@ -239,6 +242,7 @@ for (const button of document.querySelectorAll('[data-folder]')) {
 }
 for (const id of ['allow-shell', 'allow-screen', 'allow-clipboard']) {
   byId(id).addEventListener('change', () => {
+    // perform() re-renderiza e restaura os valores antigos: capture antes.
     const permissions = {
       allowShell: byId('allow-shell').checked,
       allowScreen: byId('allow-screen').checked,
