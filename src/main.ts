@@ -14,7 +14,7 @@ import { defaultSettings, loadSettings, saveSettings } from './settings'
 import type { Settings, TokenCipher } from './settings'
 import { DesktopConnection } from './wsClient'
 import type { ConnectionStatus } from './wsClient'
-import { computerAuthorized, isLocalAccessPage, setupReviewed, SETUP_VERSION } from './setup'
+import { computerAuthorized, isConfiguredWorkspace, isLocalAccessPage, setupReviewed, SETUP_VERSION } from './setup'
 import type { IpcMainInvokeEvent } from 'electron'
 
 let window: BrowserWindow | null = null
@@ -134,9 +134,9 @@ async function logout(): Promise<Dict> {
   return appState()
 }
 
-function showPairing(): void {
+function showPairing(announce = true): void {
   if (!window) return
-  window.show()
+  if (announce) window.show()
   void window.loadFile(join(__dirname, '..', 'renderer', 'onboarding.html'))
 }
 
@@ -157,6 +157,9 @@ function appState(): Dict {
     paused: settings.paused,
     setupReviewed: setupReviewed(settings),
     computerAccessGranted: computerAuthorized(settings),
+    platform: platformLabel(),
+    machineName: hostname(),
+    autoStart: settings.autoStart,
   }
 }
 
@@ -271,6 +274,7 @@ function refreshTray(): void {
     : 'ZaiZai — não pareado'
   tray.setToolTip(label)
   tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Painel deste computador', click: () => { window?.show(); window?.focus(); showPairing() } },
     { label: 'Abrir o ZaiZai', click: () => { window?.show(); window?.focus(); void loadWebWithSession() } },
     { label: 'Acessos deste computador…', click: () => { window?.show(); showPairing() } },
     {
@@ -333,9 +337,12 @@ function createWindow(): void {
     }
   })
   window.on('closed', () => { window = null })
-  if (process.argv.includes('--hidden')) window.hide()
-  if (settings.token) void loadWebWithSession()
-  else showPairing()
+  const hiddenStart = process.argv.includes('--hidden')
+  if (hiddenStart) window.hide()
+  // A janela principal é o painel local deste computador; a web abre pelo
+  // botão "Abrir o ZaiZai" do painel, da bandeja ou do menu — não é um PWA.
+  // No início automático (--hidden) o painel carrega sem aparecer.
+  showPairing(!hiddenStart)
 }
 
 function createTray(): void {
@@ -365,7 +372,8 @@ function registerIpc(): void {
     void loadWebWithSession()
     return appState()
   })
-  ipcMain.handle('desktop:open-web', () => {
+  ipcMain.handle('desktop:open-web', event => {
+    requireLocalAccessPage(event)
     void loadWebWithSession()
     return appState()
   })
@@ -446,7 +454,6 @@ function registerIpc(): void {
     settings = { ...settings, setupVersion: SETUP_VERSION, computerAccessGranted: true }
     persist()
     syncComputerConnection()
-    void loadWebWithSession()
     return appState()
   })
   ipcMain.handle('desktop:cloud-only', event => {
@@ -455,7 +462,36 @@ function registerIpc(): void {
     settings = { ...settings, setupVersion: SETUP_VERSION, computerAccessGranted: false }
     syncComputerConnection()
     persist()
-    void loadWebWithSession()
+    return appState()
+  })
+  ipcMain.handle('desktop:set-paused', (event, value: unknown) => {
+    requireLocalAccessPage(event)
+    if (!computerAuthorized(settings)) throw new Error('Autorize este computador antes de pausar.')
+    settings = { ...settings, paused: value === true }
+    syncComputerConnection()
+    persist()
+    return appState()
+  })
+  ipcMain.handle('desktop:set-autostart', (event, value: unknown) => {
+    requireLocalAccessPage(event)
+    settings = { ...settings, autoStart: value === true }
+    persist()
+    applyAutostart()
+    return appState()
+  })
+  ipcMain.handle('desktop:open-workspace', async (event, path: unknown) => {
+    requireLocalAccessPage(event)
+    if (!isConfiguredWorkspace(path, settings.workspaces)) {
+      throw new Error('Essa pasta não está liberada neste computador.')
+    }
+    const error = await shell.openPath(path as string)
+    if (error) throw new Error(`Não consegui abrir a pasta: ${error}`)
+    return appState()
+  })
+  ipcMain.handle('desktop:install-update', event => {
+    requireLocalAccessPage(event)
+    if (updateReady) autoUpdater.quitAndInstall()
+    else checkForUpdates()
     return appState()
   })
   ipcMain.handle('quick:send', async (event, text: unknown) => {
@@ -518,7 +554,9 @@ function appMenu(): Menu {
       label: 'Arquivo',
       submenu: [
         { label: 'Recarregar', accelerator: 'CmdOrCtrl+R', click: () => window?.reload() },
-        { label: 'Acessos deste computador…', click: showPairing },
+        { label: 'Painel deste computador', click: () => showPairing() },
+        { label: 'Acessos deste computador…', click: () => showPairing() },
+        { label: 'Abrir o ZaiZai', click: () => { window?.show(); void loadWebWithSession() } },
         { type: 'separator' },
         { label: 'Sair', accelerator: 'CmdOrCtrl+Q', click: () => { quitting = true; app.quit() } },
       ],
@@ -588,7 +626,7 @@ if (!app.requestSingleInstanceLock()) {
             setupVersion: 0, computerAccessGranted: false }
           persist()
           syncComputerConnection()
-          void loadWebWithSession()
+          showPairing()
         },
         onChanged: () => refreshTray(),
       })

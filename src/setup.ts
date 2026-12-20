@@ -12,6 +12,10 @@ export function computerAuthorized(settings: Settings): boolean {
   return setupReviewed(settings) && settings.computerAccessGranted && Boolean(settings.token)
 }
 
+export function isConfiguredWorkspace(path: unknown, workspaces: string[]): boolean {
+  return typeof path === 'string' && workspaces.includes(path)
+}
+
 export function isLocalAccessPage(url: string, rendererDirectory: string): boolean {
   try {
     if (!url.startsWith('file:')) return false
