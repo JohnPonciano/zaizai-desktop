@@ -87,6 +87,8 @@ function render(next) {
   byId('consent-card').classList.toggle('hidden', !state.paired || granted)
   byId('authorized-view').classList.toggle('hidden', !granted)
   byId('paused-banner').classList.toggle('hidden', !(granted && state.paused))
+  byId('server-banner').classList.toggle('hidden', !state.serverMessage)
+  if (state.serverMessage) byId('server-message').textContent = state.serverMessage
   byId('authorize-btn').disabled = busy || !state.paired || !byId('confirm').checked
 
   byId('account-badge').classList.toggle('hidden', !state.paired)
@@ -196,7 +198,14 @@ byId('d-autostart').addEventListener('change', () => {
   void perform(() => desk.setAutostart(autoStart), 'Configuração salva.', true)
 })
 byId('d-open-web').addEventListener('click', () => perform(() => desk.openWeb()))
-byId('open-web-cloud').addEventListener('click', () => perform(() => desk.openWeb()))
+byId('open-web-cloud').addEventListener('click', () => {
+  // Primeiro conclui a escolha "somente nuvem"; sem isso o openWeb apenas
+  // recarrega o painel local (setup ainda não revisado).
+  void perform(async () => {
+    await desk.cloudOnly()
+    return desk.openWeb()
+  })
+})
 byId('d-update').addEventListener('click', () => perform(() => desk.installUpdate()))
 for (const button of document.querySelectorAll('[data-section]')) {
   button.addEventListener('click', () => showSection(button.dataset.section))

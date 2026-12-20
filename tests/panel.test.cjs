@@ -30,6 +30,15 @@ test('web launcher stays available outside the authorization-gated view', () => 
   assert.ok(consent > -1 && authorized > consent && cloudButton > consent && cloudButton < authorized)
 })
 
+test('cloud-only web launcher completes the choice before opening the web app', () => {
+  assert.match(renderer, /byId\('open-web-cloud'\)\.addEventListener\('click', \(\) => \{\s*\/\/ Primeiro conclui[\s\S]*?await desk\.cloudOnly\(\)\s*return desk\.openWeb\(\)/)
+})
+
+test('server connection failure reason is displayed in the panel', () => {
+  assert.match(rendererHtml, /id="server-banner"/)
+  assert.match(renderer, /byId\('server-message'\)\.textContent = state\.serverMessage/)
+})
+
 test('login feedback is rendered in the account section too', () => {
   assert.match(rendererHtml, /id="login-message-account"/)
   assert.match(renderer, /byId\('login-message-account'\)\.textContent = loginMsg/)
