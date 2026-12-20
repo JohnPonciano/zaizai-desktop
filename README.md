@@ -8,7 +8,7 @@ protocolo do serviço de navegador — o bot vê a mesma tela, clica e digita ig
 só muda onde o navegador mora. Isso resolve sites que bloqueiam IP de servidor
 (Google pedia login, Akamai/F5 devolviam 403 etc.).
 
-## Primeiro acesso e autorização do computador (0.2.1)
+## Primeiro acesso e autorização do computador (0.2.1+)
 
 Entrar na conta não libera o PC. O app apresenta quatro etapas locais: conta,
 pastas escolhidas no seletor do sistema, recursos opcionais e resumo com
@@ -16,8 +16,9 @@ confirmação explícita. Instalações antigas também passam por essa revisão
 sem apagar as pastas já escolhidas. O terminal continua desligado por padrão.
 
 Até concluir, a conexão de comandos do PC não é iniciada. **Usar somente a
-nuvem** mantém os recursos locais bloqueados. Para revisar ou revogar depois,
-use **Arquivo → Acessos deste computador** ou a mesma opção na bandeja.
+nuvem** mantém os recursos locais bloqueados. Depois disso, a janela principal
+é o **Painel deste computador** (status, pastas, recursos, sistema, pausa e
+iniciar com o sistema) — a web só abre pelo botão "Abrir o ZaiZai".
 Páginas web e iframes não podem alterar essas permissões por IPC.
 
 O teste de acessos verifica leitura das pastas escolhidas e a presença de
