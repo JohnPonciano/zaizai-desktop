@@ -44,6 +44,16 @@ test('login feedback is rendered in the account section too', () => {
   assert.match(renderer, /byId\('login-message-account'\)\.textContent = loginMsg/)
 })
 
+test('autostart toggle stays available outside the authorization-gated view', () => {
+  const authorized = rendererHtml.indexOf('id="authorized-view"')
+  const autostart = rendererHtml.indexOf('id="d-autostart"')
+  const account = rendererHtml.indexOf('data-panel="account"')
+  assert.ok(authorized > -1 && autostart > authorized)
+  // depois do bloco autorizado: item fica na secao Conta/Sistema
+  assert.ok(rendererHtml.indexOf('id="authorized-view"', autostart) === -1)
+  assert.ok(account > -1 && autostart > account)
+})
+
 test('hidden autostart keeps the panel window hidden', () => {
   assert.match(main, /showPairing\(!hiddenStart\)/)
   assert.match(main, /function showPairing\(announce = true\)/)
